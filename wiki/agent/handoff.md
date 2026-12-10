@@ -2,13 +2,13 @@
 type: AgentNote
 title: Passaggio di consegne
 description: Stato del lavoro e prossimo compito per l'agente che riprende l'app Codebase Wiki.
-generated: { by: antigravity/unknown, at: 2026-12-10T10:10:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T10:50:00Z }
 sources:
   - wiki/SCHEMA.md
   - wiki/log.md
   - wiki/project/work-tracker.md
   - crates/wiki-mcp/src/serve.rs
-source_commit: 6c902d9
+source_commit: a576c3c
 confidence: high
 ---
 
@@ -18,10 +18,10 @@ confidence: high
 <!-- wiki:state -->
 
 - Tracker IDs: T1, T2, T3, T4, T5, T6
-- Goal: branch `feat/rag2-symbol-drift` completato (hardening, RAG 2.0 ibrido, rilevamento symbol drift in Salute e MCP); restano le prove a mano e con modello ONNX reale (T1–T6) e l'eventuale merge/release su ok di Stefano
-- Last completed step: implementati hardening (`Cargo.toml` bloccato, `malloc_trim(0)`, parità `coreRead`/`parser-validator-parity`), RAG 2.0 (`SCHEMA_VERSION = "4"` FTS5 4 colonne + AST + corsia live `live_text.rs`, `private_terms_e2e`, `scripts/eval-rag.mjs`) e `check_symbol_drift` (`crates/rag-core/src/symbol_drift.rs`, MCP `serve.rs`, vista `Salute.tsx`)
-- Current branch: `feat/rag2-symbol-drift`
-- Last commit: `feat(drift,ui): add tree-sitter symbol drift detection in Salute and MCP` (`6c902d9`, prima del sync wiki)
+- Goal: nessun sottoprogetto aperto; 0.9.0 pubblicata (`v0.9.0`, con il plugin 0.16.1), restano le prove a mano e con modello ONNX reale (T1–T6)
+- Last completed step: release 0.9.0 pubblicata su GitHub (`v0.9.0`: corsia di testo esatto e indice `SCHEMA_VERSION = "4"` in Ricerca, card Simboli in Salute e tool MCP `check_symbol_drift`, hardening)
+- Current branch: `main`
+- Last commit: `docs(wiki): release 0.9.0 recorded [skip ci]`
 - Worktree: clean dopo il commit di sync wiki
 
 ## Baton per il prossimo agente
@@ -59,7 +59,7 @@ confidence: high
 | `./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build` | repo | pass @6c902d9 | 0 errori TS, Vite ok |
 | `python3 resources/validate-wiki.py --json wiki` | repo | pass @6c902d9+local | exit 0, `findings: []`, `upgrades: []`, `infos: []` |
 | `npm run build:app` | repo | pass @224232f | `Codebase Wiki.app` 89 MB; `npx tauri build` senza override ora fallisce per la chiave di firma mancante |
-| CI tag `v0.8.2` | GitHub Actions | pass @59ea984 | run 44572670263 → test e 3 build success, release con 14 asset e `latest.json` |
+| CI tag `v0.9.0` | GitHub Actions | pass @a576c3c | run 48525054714 → test e 3 build success, release con 14 asset e `latest.json` |
 
 ## Da non rifare
 <!-- wiki:do-not-redo -->

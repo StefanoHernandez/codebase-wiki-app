@@ -1,10 +1,10 @@
 ---
 title: Log
-generated: { by: antigravity/unknown, at: 2026-11-19T17:38:24Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T10:50:00Z }
 sources:
   - wiki/project/work-tracker.md
   - .github/workflows/build.yml
-source_commit: 59ea984
+source_commit: a576c3c
 confidence: high
 ---
 
@@ -141,3 +141,8 @@ confidence: high
 - What: sul branch `feat/rag2-symbol-drift`, completati: (1) hardening (`src-tauri/Cargo.toml` pinnato, `drop_idle_models` + Linux `malloc_trim(0)` in `serve.rs`, `collect_agent_entry_files` in `wiki_fs.rs` per parità `coreRead`, `tests/parser-validator-parity.test.ts`); (2) RAG 2.0 (`SCHEMA_VERSION = "4"` con `chunks_fts` a 4 colonne pesate `10/8/2/1`, tabella `symbols` AST, pre-filtro `path_glob`, definition boost, corsia testuale esatta live in `crates/rag-core/src/live_text.rs` con `exactRank` in `Ricerca.tsx`, test E2E `private_terms_e2e.rs`, benchmark versionato `scripts/eval-rag.mjs` + `tests/fixtures/rag-eval-queries.json`); (3) symbol drift `tree-sitter` in `crates/rag-core/src/symbol_drift.rs`, comando Tauri + card `Simboli` in `Salute.tsx` e tool MCP `check_symbol_drift` in `serve.rs`. Allineata la wiki con zero symbol drift.
 - Evidence: `cargo test --workspace --features wiki-mcp/embed` → 163 pass; `cargo clippy --workspace --all-targets --features wiki-mcp/embed -- -D warnings` → 0 avvisi; `node --test tests/*.test.ts` → 199 pass; `./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build` → ok @6c902d9
 - IDs: T4, T6
+
+## 2026-12-10 · Release 0.9.0 · agent
+- What: su richiesta di Stefano, branch `feat/rag2-symbol-drift` portato su `main`, versione `0.9.0`, tag `v0.9.0` e release pubblicata come `latest` con note in inglese: corsia di testo esatto e indice `SCHEMA_VERSION = "4"` in Ricerca (gli indici esistenti si ricostruiscono alla prossima indicizzazione), card Simboli in Salute e tool MCP `check_symbol_drift`, hardening (modelli liberati a riposo, budget di lettura iniziale allineato a `wiki-lint`, crate Tauri bloccati). Le note indicano il plugin `codebase-wiki-llm` 0.16.1 (CI run 48526316856 verde su macOS e Ubuntu).
+- Evidence: run GitHub Actions 48525054714 → `test` e tre `build` (`ubuntu-24.04`, `windows-latest`, `macos-latest`) success @a576c3c; 14 asset firmati e `latest.json` con `darwin-aarch64`, `windows-x86_64`, `linux-x86_64`; release https://github.com/StefanoHernandez/codebase-wiki-app/releases/tag/v0.9.0
+- IDs: none
