@@ -7,7 +7,7 @@ use std::time::Instant;
 
 #[cfg(all(feature = "embed", feature = "download"))]
 use rag_core::{
-    chunk::{chunk_file_tokens, filter_private_chunks, terms_hash},
+    chunk::{chunk_file_tokens, extract_symbols, filter_private_chunks, filter_private_symbols, terms_hash},
     embed::load_embedder,
     list_files, model_by_id, read_config, FileSource,
     head_sha, index_path, model_dir, repo_id, resolve_repo, wiki_root, Store,
@@ -174,9 +174,14 @@ fn index_one(
     let chunks = chunk_file_tokens(&entry.rel_path, &text, entry.source, tok);
     let (chunks, sk) = filter_private_chunks(chunks, terms);
     *skipped_private += sk;
+    let symbols = filter_private_symbols(
+        extract_symbols(&entry.rel_path, &text),
+        &chunks,
+        terms,
+    );
     let embed_texts: Vec<String> = chunks.iter().map(|c| c.embed_text.clone()).collect();
     let vectors = embedder.embed_passages(&embed_texts)?;
-    store.replace_file(entry, &sha, &chunks, &vectors)
+    store.replace_file_with_symbols(entry, &sha, &chunks, &vectors, &symbols)
 }
 
 #[cfg(all(feature = "embed", feature = "download"))]

@@ -11,6 +11,15 @@ pub struct Chunk {
     pub text: String,
     /// `header\nbody`: what gets embedded and what BM25 indexes.
     pub embed_text: String,
+    pub symbols: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeSymbol {
+    pub name: String,
+    pub kind: String,
+    pub start_line: u32,
+    pub end_line: u32,
 }
 
 /// Chunk sizes in the sizer's unit: model tokens in production, characters in `chunk_file`.
@@ -87,9 +96,9 @@ fn markdown_breadcrumb(text: &str, at: usize) -> Vec<String> {
 }
 
 fn symbol_name(node: tree_sitter::Node, src: &str) -> Option<String> {
-    const KINDS: [&str; 14] = [
+    const KINDS: [&str; 16] = [
         "function", "method", "class", "impl", "trait", "struct", "enum", "interface", "mod_item", "type_spec",
-        "namespace", "module", "object", "constructor",
+        "type_alias_declaration", "type_item", "namespace", "module", "object", "constructor",
     ];
     let kind = node.kind();
     // Calls and references (`function_call`, `struct foo x;`) are not definitions.
@@ -105,6 +114,133 @@ fn symbol_name(node: tree_sitter::Node, src: &str) -> Option<String> {
         .or_else(|| innermost_declarator(node))?;
     let s = src.get(name.byte_range())?;
     Some(s.chars().take(40).collect())
+}
+
+fn short_symbol_kind(kind: &str) -> &'static str {
+    if kind.contains("function") || kind.contains("method") || kind.contains("constructor") {
+        "fn"
+    } else if kind.contains("struct") {
+        "struct"
+    } else if kind.contains("enum") {
+        "enum"
+    } else if kind.contains("trait") {
+        "trait"
+    } else if kind.contains("class") {
+        "class"
+    } else if kind.contains("interface") {
+        "interface"
+    } else if kind.contains("type") {
+        "type"
+    } else if kind.contains("impl") {
+        "impl"
+    } else if kind == "mod_item" || kind.contains("module") || kind.contains("namespace") {
+        "mod"
+    } else {
+        "def"
+    }
+}
+
+fn const_symbol_name(node: tree_sitter::Node, src: &str) -> Option<String> {
+    let kind = node.kind();
+    if matches!(kind, "const_item" | "static_item") {
+        if !node
+            .parent()
+            .is_some_and(|p| matches!(p.kind(), "source_file" | "declaration_list"))
+        {
+            return None;
+        }
+        let name = node.child_by_field_name("name")?;
+        let s = src.get(name.byte_range())?;
+        return (s.chars().count() >= 3).then(|| s.chars().take(40).collect());
+    }
+    if kind == "variable_declarator" {
+        let exported = node.parent().is_some_and(|p| {
+            matches!(p.kind(), "lexical_declaration" | "variable_declaration")
+                && p.parent().is_some_and(|gp| gp.kind() == "export_statement")
+        });
+        if !exported {
+            return None;
+        }
+        let name = node.child_by_field_name("name")?;
+        if name.kind() != "identifier" {
+            return None;
+        }
+        let s = src.get(name.byte_range())?;
+        return (s.chars().count() >= 3).then(|| s.chars().take(40).collect());
+    }
+    None
+}
+
+fn walk_symbols(node: tree_sitter::Node, text: &str, out: &mut Vec<CodeSymbol>) {
+    if let Some(name) = symbol_name(node, text) {
+        let (start_line, end_line) = line_range(text, node.start_byte(), node.end_byte());
+        out.push(CodeSymbol {
+            name,
+            kind: short_symbol_kind(node.kind()).to_string(),
+            start_line,
+            end_line,
+        });
+    } else if let Some(name) = const_symbol_name(node, text) {
+        let (start_line, end_line) = line_range(text, node.start_byte(), node.end_byte());
+        out.push(CodeSymbol {
+            name,
+            kind: "const".to_string(),
+            start_line,
+            end_line,
+        });
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk_symbols(child, text, out);
+    }
+}
+
+pub fn extract_symbols(rel_path: &str, text: &str) -> Vec<CodeSymbol> {
+    let ext = rel_path.rsplit('.').next().unwrap_or("");
+    let Some(lang) = code_language(ext) else {
+        return Vec::new();
+    };
+    let mut parser = tree_sitter::Parser::new();
+    if parser.set_language(&lang).is_err() {
+        return Vec::new();
+    }
+    let Some(tree) = parser.parse(text, None) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    walk_symbols(tree.root_node(), text, &mut out);
+    out
+}
+
+pub fn split_subwords(s: &str) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for piece in s.split(|c: char| !c.is_alphanumeric()) {
+        if piece.is_empty() {
+            continue;
+        }
+        let chars: Vec<char> = piece.chars().collect();
+        let mut start = 0usize;
+        for i in 1..chars.len() {
+            let prev = chars[i - 1];
+            let curr = chars[i];
+            let next = chars.get(i + 1).copied();
+            let camel = !prev.is_uppercase() && curr.is_uppercase();
+            let acronym = prev.is_uppercase() && curr.is_uppercase() && next.is_some_and(|n| n.is_lowercase());
+            if camel || acronym {
+                let tok: String = chars[start..i].iter().collect::<String>().to_lowercase();
+                if tok.chars().count() >= 2 && seen.insert(tok.clone()) {
+                    out.push(tok);
+                }
+                start = i;
+            }
+        }
+        let tok: String = chars[start..].iter().collect::<String>().to_lowercase();
+        if tok.chars().count() >= 2 && seen.insert(tok.clone()) {
+            out.push(tok);
+        }
+    }
+    out.join(" ")
 }
 
 /// C/C++ `function_definition` has no `name`: it sits at the end of the declarator chain
@@ -226,25 +362,46 @@ pub fn chunk_file_with<S: ChunkSizer>(rel_path: &str, text: &str, source: FileSo
         parser.set_language(&l).ok()?;
         parser.parse(text, None)
     });
+    let file_symbols = tree
+        .as_ref()
+        .map(|t| {
+            let mut out = Vec::new();
+            walk_symbols(t.root_node(), text, &mut out);
+            out
+        })
+        .unwrap_or_default();
     merged
         .into_iter()
         .filter(|(s, e)| !text[*s..*e].trim().is_empty())
         .map(|(start, end)| {
             let body = &text[start..end];
-            let crumb = if markdown {
-                markdown_breadcrumb(text, start)
-            } else if let Some(tree) = &tree {
-                code_symbols(tree, text, start + (body.len() - body.trim_start().len()), end)
-            } else {
-                Vec::new()
-            };
             let (start_line, end_line) = line_range(text, start, end);
+            let (crumb, symbols) = if markdown {
+                (markdown_breadcrumb(text, start), Vec::new())
+            } else if let Some(tree) = &tree {
+                let syms_at = code_symbols(tree, text, start + (body.len() - body.trim_start().len()), end);
+                let mut chunk_syms = Vec::new();
+                for s in &syms_at {
+                    if !chunk_syms.contains(s) {
+                        chunk_syms.push(s.clone());
+                    }
+                }
+                for sym in &file_symbols {
+                    if sym.start_line >= start_line && sym.start_line <= end_line && !chunk_syms.contains(&sym.name) {
+                        chunk_syms.push(sym.name.clone());
+                    }
+                }
+                (syms_at, chunk_syms)
+            } else {
+                (Vec::new(), Vec::new())
+            };
             let body = body.trim_end();
             Chunk {
                 start_line,
                 end_line,
                 text: body.to_string(),
                 embed_text: format!("{}\n{body}", header(rel_path, &crumb)),
+                symbols,
             }
         })
         .collect()
@@ -262,6 +419,7 @@ pub fn filter_private_chunks(
     for c in chunks {
         if wiki_core::content_has_forbidden_term(terms, &c.text)
             || wiki_core::content_has_forbidden_term(terms, &c.embed_text)
+            || c.symbols.iter().any(|s| wiki_core::content_has_forbidden_term(terms, s))
         {
             skipped += 1;
         } else {
@@ -269,6 +427,23 @@ pub fn filter_private_chunks(
         }
     }
     (kept, skipped)
+}
+
+pub fn filter_private_symbols(
+    symbols: Vec<CodeSymbol>,
+    kept_chunks: &[Chunk],
+    terms: Option<&str>,
+) -> Vec<CodeSymbol> {
+    symbols
+        .into_iter()
+        .filter(|sym| {
+            let overlaps = kept_chunks
+                .iter()
+                .any(|c| sym.start_line <= c.end_line && sym.end_line >= c.start_line);
+            let forbidden = terms.is_some_and(|t| wiki_core::content_has_forbidden_term(t, &sym.name));
+            overlaps && !forbidden
+        })
+        .collect()
 }
 
 pub fn terms_hash(terms: Option<&str>) -> String {
@@ -396,5 +571,46 @@ mod tests {
         let (kept, skipped) = filter_private_chunks(chunks, Some("secret"));
         assert_eq!(skipped, 1);
         assert!(kept.is_empty());
+    }
+
+    #[test]
+    fn split_subwords_splits_camel_acronym_and_snake() {
+        assert_eq!(split_subwords("parseSchemaMarkdown"), "parse schema markdown");
+        assert_eq!(split_subwords("HTMLParser"), "html parser");
+        assert_eq!(split_subwords("load_wiki_snapshot"), "load wiki snapshot");
+        assert_eq!(split_subwords("a_b_tr"), "tr");
+        assert_eq!(split_subwords("parseSchema parse_schema"), "parse schema");
+    }
+
+    #[test]
+    fn extract_symbols_collects_defs_and_exported_consts() {
+        let rs = "pub const TOKEN_LIMITS: usize = 360;\nstatic GLOBAL_CFG: i32 = 1;\npub fn tr(it: &str, en: &str) -> &str {\n    let local_const_like = 1;\n    it\n}\nstruct Store;\n";
+        let syms = extract_symbols("src/lang.rs", rs);
+        let pairs: Vec<(&str, &str)> = syms.iter().map(|s| (s.name.as_str(), s.kind.as_str())).collect();
+        assert!(pairs.contains(&("TOKEN_LIMITS", "const")), "{pairs:?}");
+        assert!(pairs.contains(&("GLOBAL_CFG", "const")), "{pairs:?}");
+        assert!(pairs.contains(&("tr", "fn")), "{pairs:?}");
+        assert!(pairs.contains(&("Store", "struct")), "{pairs:?}");
+
+        let ts = "export const Salute = () => 1;\nconst hidden = 2;\nexport function buildGraph(n: number) { return n; }\nexport interface GraphNode { id: string; }\n";
+        let ts_syms = extract_symbols("src/lib/graph-builder.ts", ts);
+        let ts_pairs: Vec<(&str, &str)> = ts_syms.iter().map(|s| (s.name.as_str(), s.kind.as_str())).collect();
+        assert!(ts_pairs.contains(&("Salute", "const")), "{ts_pairs:?}");
+        assert!(!ts_pairs.iter().any(|(n, _)| *n == "hidden"), "{ts_pairs:?}");
+        assert!(ts_pairs.contains(&("buildGraph", "fn")), "{ts_pairs:?}");
+        assert!(ts_pairs.contains(&("GraphNode", "interface")), "{ts_pairs:?}");
+    }
+
+    #[test]
+    fn chunk_symbols_populated_for_code_and_empty_for_markdown() {
+        let src = "pub fn alpha() {}\npub fn beta() {}\n";
+        let chunks = chunk_file("src/lib.rs", src, FileSource::Code);
+        assert!(!chunks.is_empty());
+        assert!(chunks[0].symbols.contains(&"alpha".to_string()));
+        assert!(chunks[0].symbols.contains(&"beta".to_string()));
+
+        let md = "# Heading\n\nSome markdown prose.\n";
+        let md_chunks = chunk_file("wiki/page.md", md, FileSource::Wiki);
+        assert!(md_chunks.iter().all(|c| c.symbols.is_empty()));
     }
 }

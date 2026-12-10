@@ -312,55 +312,6 @@ fn list_repos_text() -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn global_log_does_not_echo_the_requested_repo() {
-        let err: Result<String, String> = Err("Nessun repo chiamato `segreto`".into());
-        assert_eq!(logged_error(None, &err).as_deref(), Some(UNRESOLVED_REPO));
-        let p = std::path::Path::new("/r");
-        assert_eq!(logged_error(Some(p), &err).as_deref(), Some("Nessun repo chiamato `segreto`"));
-        assert_eq!(logged_error(None, &Ok("x".into())), None);
-    }
-
-    #[test]
-    fn top_paths_from_result() {
-        let t = "header\n{\"path\":\"a.rs\",\"score\":1}\n{\"path\":\"a.rs\"}\n{\"path\":\"b.rs\"}";
-        assert_eq!(top_paths(t), vec!["a.rs", "b.rs"]);
-    }
-
-    #[test]
-    fn hit_with_private_term_in_path_is_dropped() {
-        assert!(hit_is_private("Acme", "clients/acme/x.rs", "fn main() {}"));
-        assert!(hit_is_private("Acme", "src/x.rs", "// for ACME only"));
-        assert!(!hit_is_private("Acme", "src/x.rs", "fn main() {}"));
-    }
-
-    #[test]
-    fn private_query_is_masked() {
-        assert_eq!(logged_query("where is acme", Ok(Some("Acme".into()))), PRIVATE_QUERY);
-        assert_eq!(logged_query("where is x", Err("unreadable".into())), PRIVATE_QUERY);
-        assert_eq!(logged_query("where is x", Ok(None)), "where is x");
-        assert_eq!(logged_query("where is x", Ok(Some("Acme".into()))), "where is x");
-    }
-
-    #[test]
-    fn idle_models_drop_and_trim_runs_cleanly() {
-        if let Ok(mut t) = LAST_SEARCH.lock() {
-            *t = None;
-        }
-        assert!(!drop_idle_models(Duration::ZERO));
-        if let Ok(mut t) = LAST_SEARCH.lock() {
-            *t = Some(Instant::now());
-        }
-        assert!(drop_idle_models(Duration::ZERO));
-        let is_none = LAST_SEARCH.lock().map(|t| t.is_none()).unwrap_or(false);
-        assert!(is_none);
-    }
-}
-
 #[tool_handler]
 impl ServerHandler for WikiMcp {
     fn get_info(&self) -> ServerConfig {
@@ -425,5 +376,54 @@ fn unload_when_idle() {
     loop {
         std::thread::sleep(Duration::from_secs(30));
         drop_idle_models(IDLE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn global_log_does_not_echo_the_requested_repo() {
+        let err: Result<String, String> = Err("Nessun repo chiamato `segreto`".into());
+        assert_eq!(logged_error(None, &err).as_deref(), Some(UNRESOLVED_REPO));
+        let p = std::path::Path::new("/r");
+        assert_eq!(logged_error(Some(p), &err).as_deref(), Some("Nessun repo chiamato `segreto`"));
+        assert_eq!(logged_error(None, &Ok("x".into())), None);
+    }
+
+    #[test]
+    fn top_paths_from_result() {
+        let t = "header\n{\"path\":\"a.rs\",\"score\":1}\n{\"path\":\"a.rs\"}\n{\"path\":\"b.rs\"}";
+        assert_eq!(top_paths(t), vec!["a.rs", "b.rs"]);
+    }
+
+    #[test]
+    fn hit_with_private_term_in_path_is_dropped() {
+        assert!(hit_is_private("Acme", "clients/acme/x.rs", "fn main() {}"));
+        assert!(hit_is_private("Acme", "src/x.rs", "// for ACME only"));
+        assert!(!hit_is_private("Acme", "src/x.rs", "fn main() {}"));
+    }
+
+    #[test]
+    fn private_query_is_masked() {
+        assert_eq!(logged_query("where is acme", Ok(Some("Acme".into()))), PRIVATE_QUERY);
+        assert_eq!(logged_query("where is x", Err("unreadable".into())), PRIVATE_QUERY);
+        assert_eq!(logged_query("where is x", Ok(None)), "where is x");
+        assert_eq!(logged_query("where is x", Ok(Some("Acme".into()))), "where is x");
+    }
+
+    #[test]
+    fn idle_models_drop_and_trim_runs_cleanly() {
+        if let Ok(mut t) = LAST_SEARCH.lock() {
+            *t = None;
+        }
+        assert!(!drop_idle_models(Duration::ZERO));
+        if let Ok(mut t) = LAST_SEARCH.lock() {
+            *t = Some(Instant::now());
+        }
+        assert!(drop_idle_models(Duration::ZERO));
+        let is_none = LAST_SEARCH.lock().map(|t| t.is_none()).unwrap_or(false);
+        assert!(is_none);
     }
 }

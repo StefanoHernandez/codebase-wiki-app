@@ -182,7 +182,7 @@ mod tests {
     use super::*;
 
     fn hit(path: &str) -> crate::Hit {
-        crate::Hit { path: path.into(), start_line: 1, end_line: 1, source: crate::FileSource::Code, score: 0.0, text: String::new(), chunk_id: 0, bm25_rank: None, vec_rank: None, fused_rank: 1 }
+        crate::Hit { path: path.into(), start_line: 1, end_line: 1, source: crate::FileSource::Code, score: 0.0, text: String::new(), chunk_id: 0, bm25_rank: None, vec_rank: None, exact_rank: None, fused_rank: 1 }
     }
 
     #[test]

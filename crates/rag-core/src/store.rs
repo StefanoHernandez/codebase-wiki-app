@@ -4,11 +4,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sqlite_vec::sqlite3_vec_init;
 use wiki_core::glob_match;
 
-use crate::chunk::Chunk;
+use crate::chunk::{split_subwords, Chunk, CodeSymbol};
 use crate::files::{FileEntry, FileSource};
 
-// 3: token-sized chunks with `path › symbols/headings` headers (0.1.3).
-const SCHEMA_VERSION: &str = "3";
+// 4: 4-column weighted FTS5, AST symbol table, chunk symbols, definition boost (RAG 2.0).
+const SCHEMA_VERSION: &str = "4";
 
 /// Shown when a reader finds no index for this repo.
 pub const NO_INDEX_MSG: &str = "No index for this repo: open Codebase Wiki → Search → Index";
@@ -26,6 +26,8 @@ pub struct Hit {
     pub bm25_rank: Option<u32>,
     /// 1-based rank in the vector list, if the chunk was there.
     pub vec_rank: Option<u32>,
+    /// 1-based rank in an exact symbol/grep list, if populated.
+    pub exact_rank: Option<u32>,
     /// 1-based rank after RRF fusion (before any reranker).
     pub fused_rank: u32,
 }
@@ -168,7 +170,6 @@ impl Store {
     }
 
     fn init_schema(&self, model_id: &str) -> Result<(), String> {
-        // FTS holds the embedded text (path + heading + chunk), so a file name or path finds its chunks.
         self.conn
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -176,9 +177,15 @@ impl Store {
                    id INTEGER PRIMARY KEY, path TEXT UNIQUE, source TEXT, size INTEGER, mtime INTEGER, sha256 TEXT);
                  CREATE TABLE IF NOT EXISTS chunks(
                    id INTEGER PRIMARY KEY, file_id INTEGER REFERENCES files(id) ON DELETE CASCADE,
-                   start_line INTEGER, end_line INTEGER, text TEXT);
+                   start_line INTEGER, end_line INTEGER, symbols TEXT, text TEXT);
+                 CREATE TABLE IF NOT EXISTS symbols(
+                   id INTEGER PRIMARY KEY, file_id INTEGER REFERENCES files(id) ON DELETE CASCADE,
+                   name TEXT, kind TEXT, start_line INTEGER, end_line INTEGER);
+                 CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name COLLATE NOCASE);
+                 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_id);
                  CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-                   body, source UNINDEXED, tokenize='unicode61 remove_diacritics 2');",
+                   path, symbols, subwords, body, source UNINDEXED,
+                   tokenize=\"unicode61 remove_diacritics 2 tokenchars '_'\");",
             )
             .map_err(|e| e.to_string())?;
         for table in ["vec_code", "vec_wiki"] {
@@ -291,11 +298,24 @@ impl Store {
             }
         }
         tx.execute("DELETE FROM chunks WHERE file_id=?1", params![file_id]).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM symbols WHERE file_id=?1", params![file_id]).map_err(|e| e.to_string())?;
         Ok(())
     }
 
     /// One transaction per file: a killed run leaves every file either old or new, never half.
     pub fn replace_file(&self, entry: &FileEntry, sha: &str, chunks: &[Chunk], vectors: &[Vec<f32>]) -> Result<(), String> {
+        self.replace_file_with_symbols(entry, sha, chunks, vectors, &[])
+    }
+
+    /// Replaces a file's chunks, vectors, FTS rows, and AST symbols in one transaction.
+    pub fn replace_file_with_symbols(
+        &self,
+        entry: &FileEntry,
+        sha: &str,
+        chunks: &[Chunk],
+        vectors: &[Vec<f32>],
+        symbols: &[CodeSymbol],
+    ) -> Result<(), String> {
         if chunks.len() != vectors.len() {
             return Err("chunks/vectors length mismatch".into());
         }
@@ -324,20 +344,29 @@ impl Store {
             if vec.len() != self.dims as usize {
                 return Err(format!("vector has {} dims, index has {}", vec.len(), self.dims));
             }
+            let sym_joined = chunk.symbols.join(" ");
             tx.execute(
-                "INSERT INTO chunks(file_id,start_line,end_line,text) VALUES(?1,?2,?3,?4)",
-                params![file_id, chunk.start_line, chunk.end_line, chunk.text],
+                "INSERT INTO chunks(file_id,start_line,end_line,symbols,text) VALUES(?1,?2,?3,?4,?5)",
+                params![file_id, chunk.start_line, chunk.end_line, sym_joined, chunk.text],
             )
             .map_err(|e| e.to_string())?;
             let chunk_id = tx.last_insert_rowid();
+            let subwords = split_subwords(&format!("{} {} {}", entry.rel_path, sym_joined, chunk.text));
             tx.execute(
-                "INSERT INTO chunks_fts(rowid,body,source) VALUES(?1,?2,?3)",
-                params![chunk_id, chunk.embed_text, source_str(entry.source)],
+                "INSERT INTO chunks_fts(rowid,path,symbols,subwords,body,source) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![chunk_id, entry.rel_path, sym_joined, subwords, chunk.text, source_str(entry.source)],
             )
             .map_err(|e| e.to_string())?;
             tx.execute(
                 &format!("INSERT INTO {vec_table}(rowid, embedding) VALUES (?1, ?2)"),
                 params![chunk_id, vector_to_blob(vec)],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for sym in symbols {
+            tx.execute(
+                "INSERT INTO symbols(file_id,name,kind,start_line,end_line) VALUES(?1,?2,?3,?4,?5)",
+                params![file_id, sym.name, sym.kind, sym.start_line, sym.end_line],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -365,24 +394,104 @@ impl Store {
         Ok(gone.len() as u64)
     }
 
-    /// FTS query: words OR'ed, so a natural-language question still matches its keywords.
-    fn fts_query(raw: &str) -> String {
-        const STOP: &[&str] = &[
-            "the", "and", "for", "how", "what", "where", "which", "does", "with", "from", "this", "that", "are", "is",
-            "dove", "come", "cosa", "che", "del", "della", "delle", "dei", "degli", "nel", "nella", "per", "con", "una",
-            "uno", "gli", "sono", "quale", "quali", "viene",
-        ];
-        let mut seen = std::collections::HashSet::new();
+    const STOP: &'static [&'static str] = &[
+        "the", "and", "for", "how", "what", "where", "which", "does", "with", "from", "this", "that", "are",
+        "is", "in", "to", "of", "on", "or", "by", "at", "as", "an", "it", "be", "do", "if", "no", "so", "up", "we",
+        "il", "lo", "la", "le", "un", "di", "da", "su", "se", "ma", "ne", "ci", "vi", "al", "ai",
+        "dove", "come", "cosa", "che", "del", "della", "delle", "dei", "degli", "nel", "nella", "per", "con", "una",
+        "uno", "gli", "sono", "quale", "quali", "viene",
+    ];
+
+    fn query_ident_tokens(raw: &str) -> Vec<String> {
         raw.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .map(|t| t.to_lowercase())
-            .filter(|t| t.chars().count() >= 3 && !STOP.contains(&t.as_str()))
-            .filter(|t| seen.insert(t.clone()))
-            .map(|t| format!("\"{t}\""))
-            .collect::<Vec<_>>()
-            .join(" OR ")
+            .filter(|t| t.chars().count() >= 2 && !Self::STOP.contains(&t.to_lowercase().as_str()))
+            .map(str::to_string)
+            .collect()
     }
 
-    /// Hybrid search: top 50 by BM25 and top 50 by vector for one source, fused with RRF (k=60).
+    fn quote_fts_token(t: &str) -> String {
+        format!("\"{}\"", t.replace('"', "\"\""))
+    }
+
+    /// FTS query: raw tokens and camelCase/snake_case subwords OR'ed, each quoted for FTS5 safety.
+    fn fts_query(raw: &str) -> String {
+        let mut seen = std::collections::HashSet::new();
+        let mut terms = Vec::new();
+        for raw_tok in Self::query_ident_tokens(raw) {
+            let lower = raw_tok.to_lowercase();
+            if seen.insert(lower.clone()) {
+                terms.push(Self::quote_fts_token(&lower));
+            }
+            for sub in split_subwords(&raw_tok).split_whitespace() {
+                if sub.chars().count() >= 2 && !Self::STOP.contains(&sub) && seen.insert(sub.to_string()) {
+                    terms.push(Self::quote_fts_token(sub));
+                }
+            }
+        }
+        terms.join(" OR ")
+    }
+
+    /// Strict AND query when 2..=6 non-stopword raw tokens are present.
+    fn fts_strict_query(raw: &str) -> Option<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut terms = Vec::new();
+        for raw_tok in Self::query_ident_tokens(raw) {
+            let lower = raw_tok.to_lowercase();
+            if seen.insert(lower.clone()) {
+                terms.push(Self::quote_fts_token(&lower));
+            }
+        }
+        (2..=6).contains(&terms.len()).then(|| terms.join(" AND "))
+    }
+
+    fn fts_pool(
+        &self,
+        fts_q: &str,
+        source: FileSource,
+        allowed: Option<&std::collections::HashSet<i64>>,
+        limit: usize,
+    ) -> Result<Vec<i64>, String> {
+        if let Some(allowed) = allowed {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT c.id, c.file_id FROM chunks_fts
+                     JOIN chunks c ON c.id = chunks_fts.rowid
+                     WHERE chunks_fts MATCH ?1 AND chunks_fts.source = ?2
+                     ORDER BY bm25(chunks_fts, 10.0, 8.0, 2.0, 1.0)",
+                )
+                .map_err(|e| e.to_string())?;
+            let mut rows = stmt.query(params![fts_q, source_str(source)]).map_err(|e| e.to_string())?;
+            let mut ids = Vec::new();
+            while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+                let cid: i64 = row.get(0).map_err(|e| e.to_string())?;
+                let fid: i64 = row.get(1).map_err(|e| e.to_string())?;
+                if allowed.contains(&fid) {
+                    ids.push(cid);
+                    if ids.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            Ok(ids)
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare(&format!(
+                    "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?1 AND source = ?2
+                     ORDER BY bm25(chunks_fts, 10.0, 8.0, 2.0, 1.0) LIMIT {limit}"
+                ))
+                .map_err(|e| e.to_string())?;
+            let ids = stmt
+                .query_map(params![fts_q, source_str(source)], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            Ok(ids)
+        }
+    }
+
+    /// Hybrid search: top 50 by weighted BM25 and top 50 by vector for one source, fused with RRF (k=60).
     pub fn search(
         &self,
         query_vec: &[f32],
@@ -393,6 +502,32 @@ impl Store {
     ) -> Result<Vec<Hit>, String> {
         const RRF_K: f64 = 60.0;
         const POOL: usize = 50;
+        const VEC_PREFILTER_K: usize = 250;
+        const STRICT_POOL: usize = 25;
+
+        let allowed_files: Option<std::collections::HashSet<i64>> = if let Some(g) = path_glob {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, path FROM files WHERE source = ?1")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![source_str(source)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            let set: std::collections::HashSet<i64> = rows
+                .into_iter()
+                .filter(|(_, p)| glob_match(g, p))
+                .map(|(id, _)| id)
+                .collect();
+            if set.is_empty() {
+                return Ok(Vec::new());
+            }
+            Some(set)
+        } else {
+            None
+        };
+
         let vec_table = match source {
             FileSource::Code => "vec_code",
             FileSource::Wiki => "vec_wiki",
@@ -401,17 +536,37 @@ impl Store {
         let mut vec_ranks: std::collections::HashMap<i64, u32> = std::collections::HashMap::new();
         let mut bm25_ranks: std::collections::HashMap<i64, u32> = std::collections::HashMap::new();
         {
+            let vec_k = if allowed_files.is_some() { VEC_PREFILTER_K } else { POOL };
             let mut stmt = self
                 .conn
                 .prepare(&format!(
-                    "SELECT rowid FROM {vec_table} WHERE embedding MATCH ?1 AND k = {POOL} ORDER BY distance"
+                    "SELECT rowid FROM {vec_table} WHERE embedding MATCH ?1 AND k = {vec_k} ORDER BY distance"
                 ))
                 .map_err(|e| e.to_string())?;
-            let ids = stmt
+            let raw_ids = stmt
                 .query_map(params![vector_to_blob(query_vec)], |r| r.get::<_, i64>(0))
                 .map_err(|e| e.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?;
+            let ids = if let Some(allowed) = &allowed_files {
+                let mut fstmt = self
+                    .conn
+                    .prepare("SELECT file_id FROM chunks WHERE id=?1")
+                    .map_err(|e| e.to_string())?;
+                let mut kept = Vec::new();
+                for cid in raw_ids {
+                    let fid: Option<i64> = fstmt.query_row(params![cid], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+                    if fid.is_some_and(|f| allowed.contains(&f)) {
+                        kept.push(cid);
+                        if kept.len() >= POOL {
+                            break;
+                        }
+                    }
+                }
+                kept
+            } else {
+                raw_ids
+            };
             for (i, id) in ids.into_iter().enumerate() {
                 *scores.entry(id).or_default() += 1.0 / (RRF_K + (i + 1) as f64);
                 vec_ranks.insert(id, i as u32 + 1);
@@ -419,32 +574,48 @@ impl Store {
         }
         let fts_q = Self::fts_query(query_text);
         if !fts_q.is_empty() {
-            let mut stmt = self
-                .conn
-                .prepare(&format!(
-                    "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?1 AND source = ?2 ORDER BY bm25(chunks_fts) LIMIT {POOL}"
-                ))
-                .map_err(|e| e.to_string())?;
-            let ids = stmt
-                .query_map(params![fts_q, source_str(source)], |r| r.get::<_, i64>(0))
-                .map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?;
+            let ids = self.fts_pool(&fts_q, source, allowed_files.as_ref(), POOL)?;
             for (i, id) in ids.into_iter().enumerate() {
                 *scores.entry(id).or_default() += 1.0 / (RRF_K + (i + 1) as f64);
                 bm25_ranks.insert(id, i as u32 + 1);
             }
         }
+        if let Some(and_q) = Self::fts_strict_query(query_text) {
+            let ids = self.fts_pool(&and_q, source, allowed_files.as_ref(), STRICT_POOL)?;
+            for (i, id) in ids.into_iter().enumerate() {
+                *scores.entry(id).or_default() += 0.5 / (RRF_K + (i + 1) as f64);
+            }
+        }
+
+        let ident_candidates = Self::query_ident_tokens(query_text);
+        let ident_lower: Vec<String> = ident_candidates.iter().map(|t| t.to_lowercase()).collect();
         // Tests repeat the words of the code they test: rank them below it unless the query asks for tests.
         let wants_tests = query_text.to_lowercase().contains("test");
-        if !wants_tests {
+        {
             let mut stmt = self
                 .conn
-                .prepare("SELECT f.path FROM chunks c JOIN files f ON f.id=c.file_id WHERE c.id=?1")
+                .prepare("SELECT f.path, c.symbols FROM chunks c JOIN files f ON f.id=c.file_id WHERE c.id=?1")
                 .map_err(|e| e.to_string())?;
             for (id, score) in scores.iter_mut() {
-                let path: Option<String> = stmt.query_row(params![id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-                if path.as_deref().is_some_and(is_test_path) {
+                let row: Option<(String, Option<String>)> = stmt
+                    .query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                let Some((path, symbols)) = row else { continue };
+                if !ident_candidates.is_empty() {
+                    if let Some(syms) = symbols.as_deref() {
+                        let syms: Vec<&str> = syms.split_whitespace().collect();
+                        if syms.iter().any(|s| ident_candidates.iter().any(|c| s == c)) {
+                            *score *= 1.35;
+                        } else if syms
+                            .iter()
+                            .any(|s| ident_lower.iter().any(|c| s.to_lowercase() == *c))
+                        {
+                            *score *= 1.20;
+                        }
+                    }
+                }
+                if !wants_tests && is_test_path(&path) {
                     *score *= TEST_PENALTY;
                 }
             }
@@ -473,6 +644,7 @@ impl Store {
                             chunk_id,
                             bm25_rank: bm25_ranks.get(&chunk_id).copied(),
                             vec_rank: vec_ranks.get(&chunk_id).copied(),
+                            exact_rank: None,
                             fused_rank: pos as u32 + 1,
                         })
                     },
@@ -636,6 +808,7 @@ mod tests {
             end_line: 1,
             text: "debounce watcher".into(),
             embed_text: "a.rs\n".into(),
+            symbols: Vec::new(),
         }];
         let vecs = vec![fake_vec(1.0)];
         store.replace_file(&entry, "sha", &chunks, &vecs).unwrap();
@@ -653,7 +826,7 @@ mod tests {
         let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
         for (p, text) in [("canonical/a.py", "def lock(): pass"), ("plugins/x/a.py", "def lock(): pass"), ("b.py", "def lock_other(): pass")] {
             let entry = FileEntry { rel_path: p.into(), source: FileSource::Code, size: 1, mtime: 1 };
-            let c = Chunk { start_line: 1, end_line: 1, text: text.into(), embed_text: p.into() };
+            let c = Chunk { start_line: 1, end_line: 1, text: text.into(), embed_text: p.into(), symbols: Vec::new() };
             store.replace_file(&entry, "sha", &[c], &[fake_vec(1.0)]).unwrap();
         }
         let hits = store.search(&fake_vec(1.0), "lock", FileSource::Code, 5, None).unwrap();
@@ -678,6 +851,7 @@ mod tests {
             end_line: 1,
             text: "x".into(),
             embed_text: "x".into(),
+            symbols: Vec::new(),
         };
         store
             .replace_file(&entry, "s1", std::slice::from_ref(&c), &[fake_vec(0.5)])
@@ -702,7 +876,7 @@ mod tests {
     }
 
     fn chunk(text: &str, path: &str) -> Chunk {
-        Chunk { start_line: 1, end_line: 1, text: text.into(), embed_text: format!("{path}\n{text}") }
+        Chunk { start_line: 1, end_line: 1, text: text.into(), embed_text: format!("{path}\n{text}"), symbols: Vec::new() }
     }
 
     fn entry(path: &str, source: FileSource) -> FileEntry {
@@ -774,5 +948,204 @@ mod tests {
         let v = status_json(td.path());
         assert_eq!(v["indexed"], false);
         assert!(v.get("model").is_some());
+    }
+
+    #[test]
+    fn definition_chunk_outranks_caller_mentioning_symbol_multiple_times() {
+        let td = tempfile::tempdir().unwrap();
+        let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
+        let def_src = "export function buildGraph(nodes: string[]) {\n  return nodes.length;\n}\n";
+        let caller_src = "export function renderPage() {\n  const a = buildGraph([]);\n  const b = buildGraph([]);\n  const c = buildGraph([]);\n  return [a, b, c];\n}\n";
+        let def_chunks = crate::chunk::chunk_file("src/lib/graph-builder.ts", def_src, FileSource::Code);
+        let def_syms = crate::chunk::extract_symbols("src/lib/graph-builder.ts", def_src);
+        let caller_chunks = crate::chunk::chunk_file("src/views/page.ts", caller_src, FileSource::Code);
+        let caller_syms = crate::chunk::extract_symbols("src/views/page.ts", caller_src);
+
+        store
+            .replace_file_with_symbols(
+                &entry("src/lib/graph-builder.ts", FileSource::Code),
+                "s1",
+                &def_chunks,
+                &vec![fake_vec(1.0); def_chunks.len()],
+                &def_syms,
+            )
+            .unwrap();
+        store
+            .replace_file_with_symbols(
+                &entry("src/views/page.ts", FileSource::Code),
+                "s2",
+                &caller_chunks,
+                &vec![fake_vec(1.0); caller_chunks.len()],
+                &caller_syms,
+            )
+            .unwrap();
+
+        let hits = store.search(&fake_vec(1.0), "buildGraph", FileSource::Code, 5, None).unwrap();
+        assert_eq!(hits[0].path, "src/lib/graph-builder.ts");
+    }
+
+    #[test]
+    fn camel_and_snake_cross_matching_prefers_exact_symbol() {
+        let td = tempfile::tempdir().unwrap();
+        let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
+        let exact_src = "pub fn parseSchemaMarkdown(input: &str) -> &str { input }\n";
+        let snake_src = "pub fn parse_schema_markdown(input: &str) -> &str { input }\n";
+        let c1 = crate::chunk::chunk_file("src/schema.rs", exact_src, FileSource::Code);
+        let s1 = crate::chunk::extract_symbols("src/schema.rs", exact_src);
+        let c2 = crate::chunk::chunk_file("src/other.rs", snake_src, FileSource::Code);
+        let s2 = crate::chunk::extract_symbols("src/other.rs", snake_src);
+
+        store
+            .replace_file_with_symbols(
+                &entry("src/schema.rs", FileSource::Code),
+                "s1",
+                &c1,
+                &vec![vec![0.0, 0.0, 1.0, 0.0]; c1.len()],
+                &s1,
+            )
+            .unwrap();
+        store
+            .replace_file_with_symbols(
+                &entry("src/other.rs", FileSource::Code),
+                "s2",
+                &c2,
+                &vec![vec![0.0, 0.0, 1.0, 0.0]; c2.len()],
+                &s2,
+            )
+            .unwrap();
+
+        let sub_hits = store
+            .search(&[1.0, 0.0, 0.0, 0.0], "parse schema markdown", FileSource::Code, 5, None)
+            .unwrap();
+        assert!(
+            sub_hits.iter().any(|h| h.path == "src/schema.rs"),
+            "subword query should match parseSchemaMarkdown: {sub_hits:?}"
+        );
+
+        let exact_hits = store
+            .search(&[1.0, 0.0, 0.0, 0.0], "parseSchemaMarkdown", FileSource::Code, 5, None)
+            .unwrap();
+        assert_eq!(exact_hits[0].path, "src/schema.rs");
+    }
+
+    #[test]
+    fn short_two_char_symbol_query_finds_fn_tr() {
+        let td = tempfile::tempdir().unwrap();
+        let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
+        let src = "pub fn tr<'a>(it: &'a str, en: &'a str) -> &'a str { en }\n";
+        let c = crate::chunk::chunk_file("src/lang.rs", src, FileSource::Code);
+        let s = crate::chunk::extract_symbols("src/lang.rs", src);
+        store
+            .replace_file_with_symbols(
+                &entry("src/lang.rs", FileSource::Code),
+                "s1",
+                &c,
+                &vec![vec![0.0, 0.0, 1.0, 0.0]; c.len()],
+                &s,
+            )
+            .unwrap();
+        let other = "pub fn translate_long(x: &str) -> &str { x }\n";
+        let oc = crate::chunk::chunk_file("src/other.rs", other, FileSource::Code);
+        store
+            .replace_file_with_symbols(
+                &entry("src/other.rs", FileSource::Code),
+                "s2",
+                &oc,
+                &vec![vec![1.0, 0.0, 0.0, 0.0]; oc.len()],
+                &[],
+            )
+            .unwrap();
+
+        let hits = store
+            .search(&[1.0, 0.0, 0.0, 0.0], "fn tr", FileSource::Code, 5, None)
+            .unwrap();
+        assert_eq!(hits[0].path, "src/lang.rs");
+    }
+
+    #[test]
+    fn path_glob_prefilters_before_top_50_truncation() {
+        let td = tempfile::tempdir().unwrap();
+        let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
+        for i in 0..60 {
+            let p = format!("crates/m{i:02}.rs");
+            let text = format!("pub fn handleItem{i}() {{ /* widget */ }}");
+            let c = Chunk {
+                start_line: 1,
+                end_line: 1,
+                text: text.clone(),
+                embed_text: format!("{p}\n{text}"),
+                symbols: vec![format!("handleItem{i}")],
+            };
+            store
+                .replace_file(&entry(&p, FileSource::Code), "s", &[c], &[vec![1.0, 0.0, 0.0, 0.0]])
+                .unwrap();
+        }
+        let view_src = "export function HomeView() { return 'widget'; }\n";
+        let vc = crate::chunk::chunk_file("src/views/Home.tsx", view_src, FileSource::Code);
+        let vs = crate::chunk::extract_symbols("src/views/Home.tsx", view_src);
+        store
+            .replace_file_with_symbols(
+                &entry("src/views/Home.tsx", FileSource::Code),
+                "sv",
+                &vc,
+                &vec![vec![0.5, 0.5, 0.0, 0.0]; vc.len()],
+                &vs,
+            )
+            .unwrap();
+
+        let hits = store
+            .search(&[1.0, 0.0, 0.0, 0.0], "widget", FileSource::Code, 5, Some("src/views/*.tsx"))
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "src/views/Home.tsx");
+    }
+
+    #[test]
+    fn private_chunks_do_not_leak_symbols_into_symbols_table() {
+        let td = tempfile::tempdir().unwrap();
+        let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
+        let src = format!(
+            "pub fn public_fn() {{\n{}\n}}\n\npub fn secret_fn() {{\n    // acme_secret\n{}\n}}\n",
+            "    let a = 1;\n".repeat(70),
+            "    let b = 2;\n".repeat(70),
+        );
+        let chunks = crate::chunk::chunk_file("src/lib.rs", &src, FileSource::Code);
+        let (kept_chunks, skipped) = crate::chunk::filter_private_chunks(chunks, Some("acme_secret"));
+        assert!(skipped >= 1);
+        let syms = crate::chunk::filter_private_symbols(
+            crate::chunk::extract_symbols("src/lib.rs", &src),
+            &kept_chunks,
+            Some("acme_secret"),
+        );
+        store
+            .replace_file_with_symbols(
+                &entry("src/lib.rs", FileSource::Code),
+                "s",
+                &kept_chunks,
+                &vec![fake_vec(1.0); kept_chunks.len()],
+                &syms,
+            )
+            .unwrap();
+
+        let mut stmt = store.conn.prepare("SELECT name FROM symbols ORDER BY id").unwrap();
+        let names: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(names.contains(&"public_fn".to_string()), "{names:?}");
+        assert!(!names.contains(&"secret_fn".to_string()), "{names:?}");
+    }
+
+    #[test]
+    fn fts_query_safely_handles_operators_and_punctuation() {
+        let td = tempfile::tempdir().unwrap();
+        let store = Store::open_writer(&td.path().join("t.sqlite"), 4, "m").unwrap();
+        let c = chunk("fn not_near_or() {}", "a.rs");
+        store.replace_file(&entry("a.rs", FileSource::Code), "s", &[c], &[fake_vec(1.0)]).unwrap();
+        let hits = store
+            .search(&fake_vec(1.0), "OR AND NOT NEAR \"foo\" (bar)*", FileSource::Code, 5, None)
+            .unwrap();
+        assert!(!hits.is_empty());
     }
 }
