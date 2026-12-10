@@ -11,8 +11,9 @@ use rmcp::{
 };
 use rag_core::activity::{self, ActivityLine, PRIVATE_QUERY};
 use rag_core::{
-    data_dir, embed::{load_embedder, load_installed_reranker, search_reranked}, file_changed, head_sha, index_path, indexed_repos, model_by_id,
-    model_dir, read_config, repo_id, resolve_repo, wiki_root, FileSource, Store,
+    data_dir, embed::{load_embedder, load_installed_reranker, rerank_hits, RERANK_POOL}, file_changed, fuse_live_hits,
+    head_sha, index_path, indexed_repos, model_by_id, model_dir, read_config, repo_id, resolve_repo, wiki_root,
+    FileSource, Store,
 };
 use wiki_core::{content_has_forbidden_term, read_private_terms};
 
@@ -92,6 +93,7 @@ impl WikiMcp {
             guard.as_mut().map(|(_, e)| e.embed_query(query)).ok_or("embedder")??
         };
         let source = FileSource::Code;
+        let k = k.clamp(1, 20);
         let hits = {
             let mut rr = RERANKER.lock().map_err(|e| e.to_string())?;
             if rr.is_none() {
@@ -101,7 +103,10 @@ impl WikiMcp {
                     None
                 });
             }
-            search_reranked(&store, rr.as_mut(), &qv, query, source, k.clamp(1, 20), path_glob)?
+            let pool = if rr.is_some() { RERANK_POOL.max(k) } else { k };
+            let base_hits = store.search(&qv, query, source, pool, path_glob)?;
+            let fused = fuse_live_hits(root, &store, base_hits, query, pool, path_glob, terms.as_deref())?;
+            rerank_hits(rr.as_mut(), query, fused, k)?
         };
         let mut lines = vec![status_header(root, &store)?];
         for h in hits {
@@ -117,7 +122,7 @@ impl WikiMcp {
                 serde_json::json!({
                     "path": h.path, "start_line": h.start_line, "end_line": h.end_line,
                     "source": h.source, "score": (h.score * 10000.0).round() / 10000.0,
-                    "stale": stale, "snippet": snippet,
+                    "exact_rank": h.exact_rank, "stale": stale, "snippet": snippet,
                 })
                 .to_string(),
             );

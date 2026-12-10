@@ -1,0 +1,150 @@
+[
+  {
+    "query": "live_exact_search",
+    "expectPath": ["crates/rag-core/src/live_text.rs"]
+  },
+  {
+    "query": "fuse_live_hits",
+    "expectPath": ["crates/rag-core/src/live_text.rs"]
+  },
+  {
+    "query": "content_has_forbidden_term",
+    "expectPath": ["crates/wiki-core/src/wiki_fs.rs"]
+  },
+  {
+    "query": "write_wiki_files_safe",
+    "expectPath": ["crates/wiki-core/src/wiki_fs.rs"]
+  },
+  {
+    "query": "resolve_wiki_root",
+    "expectPath": ["crates/wiki-core/src/wiki_resolver.rs"]
+  },
+  {
+    "query": "parse_core_map_role",
+    "expectPath": ["crates/wiki-core/src/wiki_schema.rs"]
+  },
+  {
+    "query": "glob_match",
+    "expectPath": ["crates/wiki-core/src/wiki_schema.rs"]
+  },
+  {
+    "query": "extract_symbols",
+    "expectPath": ["crates/rag-core/src/chunk.rs"]
+  },
+  {
+    "query": "split_subwords",
+    "expectPath": ["crates/rag-core/src/chunk.rs"]
+  },
+  {
+    "query": "drop_idle_models",
+    "expectPath": ["crates/wiki-mcp/src/serve.rs"]
+  },
+  {
+    "query": "RagJobs",
+    "expectPath": ["src-tauri/src/rag_jobs.rs"]
+  },
+  {
+    "query": "SemanticRadar",
+    "expectPath": ["src/views/SemanticRadar.tsx"]
+  },
+  {
+    "query": "promoteProposalToOpen",
+    "expectPath": ["src/lib/human-actions.ts"]
+  },
+  {
+    "query": "computeGraphLayout",
+    "expectPath": ["src/lib/graph-physics.ts"]
+  },
+  {
+    "query": "squarify",
+    "expectPath": ["src/lib/treemap.ts"]
+  },
+  {
+    "query": "parseLintOutput",
+    "expectPath": ["crates/wiki-core/src/validator.rs", "src/lib/"]
+  },
+  {
+    "query": "watch_repo debounce file system events",
+    "expectPath": ["crates/wiki-core/src/watcher.rs"]
+  },
+  {
+    "query": "hybrid RRF search weighted BM25 vector",
+    "expectPath": ["crates/rag-core/src/store.rs"]
+  },
+  {
+    "query": "tree-sitter code chunking token limits",
+    "expectPath": ["crates/rag-core/src/chunk.rs"]
+  },
+  {
+    "query": "fastembed ONNX embedder and cross-encoder reranker",
+    "expectPath": ["crates/rag-core/src/embed.rs"]
+  },
+  {
+    "query": "git ls-files skip prose lock and binary files",
+    "expectPath": ["crates/rag-core/src/files.rs"]
+  },
+  {
+    "query": "MCP stdio server search_code tool handler",
+    "expectPath": ["crates/wiki-mcp/src/serve.rs"]
+  },
+  {
+    "query": "activity log rotation and private query masking",
+    "expectPath": ["crates/rag-core/src/activity.rs", "crates/wiki-mcp/src/serve.rs"]
+  },
+  {
+    "query": "configure Claude Codex Cursor Antigravity MCP harness",
+    "expectPath": ["crates/rag-core/src/harness.rs"]
+  },
+  {
+    "query": "build wiki graph nodes and edges from pages",
+    "expectPath": ["src/lib/graph-builder.ts"]
+  },
+  {
+    "query": "check python structural validator lint script",
+    "expectPath": ["crates/wiki-core/src/validator.rs", "src-tauri/src/commands/python.rs"]
+  },
+  {
+    "query": "dove viene gestito il watcher dei file",
+    "expectPath": ["crates/wiki-core/src/watcher.rs"]
+  },
+  {
+    "query": "come funziona la verifica dei termini privati",
+    "expectPath": ["crates/wiki-core/src/wiki_fs.rs"]
+  },
+  {
+    "query": "dove vengono configurati i modelli embedding",
+    "expectPath": ["crates/rag-core/src/catalog.rs", "crates/rag-core/src/models.rs"]
+  },
+  {
+    "query": "calcolo della copertura della wiki",
+    "expectPath": ["src/lib/coverage.ts", "src/views/Copertura.tsx"]
+  },
+  {
+    "query": "gestione delle decisioni proposte e approvazione",
+    "expectPath": ["src/lib/decisions.ts", "src/lib/human-actions.ts", "src/views/Decisioni.tsx"]
+  },
+  {
+    "query": "ricerca locale nella wiki e nei frammenti di codice",
+    "expectPath": ["src/views/Ricerca.tsx", "src/lib/wiki-search.ts"]
+  },
+  {
+    "query": "Store",
+    "glob": "crates/rag-core/*",
+    "expectPath": ["crates/rag-core/src/store.rs"]
+  },
+  {
+    "query": "RagSearchHit",
+    "glob": "src-tauri/*",
+    "expectPath": ["src-tauri/src/commands/rag.rs"]
+  },
+  {
+    "query": "CommandPalette",
+    "glob": "src/components/*.tsx",
+    "expectPath": ["src/components/CommandPalette.tsx"]
+  },
+  {
+    "query": "matchLabel",
+    "glob": "src/views/*.tsx",
+    "expectPath": ["src/views/Ricerca.tsx"]
+  }
+]

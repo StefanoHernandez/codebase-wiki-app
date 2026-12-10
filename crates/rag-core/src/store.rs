@@ -394,7 +394,7 @@ impl Store {
         Ok(gone.len() as u64)
     }
 
-    const STOP: &'static [&'static str] = &[
+    pub(crate) const STOP: &'static [&'static str] = &[
         "the", "and", "for", "how", "what", "where", "which", "does", "with", "from", "this", "that", "are",
         "is", "in", "to", "of", "on", "or", "by", "at", "as", "an", "it", "be", "do", "if", "no", "so", "up", "we",
         "il", "lo", "la", "le", "un", "di", "da", "su", "se", "ma", "ne", "ci", "vi", "al", "ai",
@@ -673,7 +673,7 @@ const TEST_PENALTY: f64 = 0.5;
 
 /// Test files by common conventions: a `tests`/`test`/`__tests__`/`spec` folder, or names like
 /// `x.test.ts`, `x.spec.js`, `x_test.go`, `test_x.py`, `test-x.sh`, `XTest.java`, `XTests.cs`.
-fn is_test_path(path: &str) -> bool {
+pub(crate) fn is_test_path(path: &str) -> bool {
     let lower = path.to_lowercase();
     let mut parts = lower.split('/').collect::<Vec<_>>();
     let name = parts.pop().unwrap_or("");

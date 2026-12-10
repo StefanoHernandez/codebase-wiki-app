@@ -164,6 +164,7 @@ export interface RagSearchHit {
   snippet: string;
   bm25Rank: number | null;
   vecRank: number | null;
+  exactRank?: number | null;
   fusedRank: number;
   reranked: boolean;
   stale: boolean;

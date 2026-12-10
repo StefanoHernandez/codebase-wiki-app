@@ -13,11 +13,13 @@ pub mod paths;
 pub mod repo;
 pub mod store;
 pub mod harness;
+pub mod live_text;
 pub mod plugin_install;
 
 pub use catalog::{catalog, default_model_id, model_by_id, ModelSpec, Pooling};
 pub use chunk::{extract_symbols, filter_private_symbols, split_subwords, Chunk, CodeSymbol};
 pub use files::{list_files, FileEntry, FileSource};
+pub use live_text::{fuse_live_hits, live_exact_search, ExactHit};
 pub use paths::{
     bin_path, config_path, data_dir, ensure_data_dirs, index_path, model_dir, models_dir,
     read_config, write_config, RagConfig,

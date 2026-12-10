@@ -41,13 +41,21 @@ function indexState(
     : { label: t('esplora.ricerca.upToDate'), tone: 'ok' };
 }
 
-/** Where a hit came from: keyword list, meaning (vector) list, or both. */
+/** Where a hit came from: keyword list, meaning (vector) list, exact live lane, or a mix. */
 function matchLabel(h: api.RagSearchHit): string {
-  if (h.bm25Rank && h.vecRank) {
-    return t('esplora.ricerca.matchBoth', { text: h.bm25Rank, meaning: h.vecRank });
+  const base =
+    h.bm25Rank && h.vecRank
+      ? t('esplora.ricerca.matchBoth', { text: h.bm25Rank, meaning: h.vecRank })
+      : h.bm25Rank
+        ? t('esplora.ricerca.matchText', { text: h.bm25Rank })
+        : h.vecRank
+          ? t('esplora.ricerca.matchMeaning', { meaning: h.vecRank })
+          : null;
+  if (base && h.exactRank) {
+    return `${base} · ${t('esplora.ricerca.rankExact', { n: h.exactRank })}`;
   }
-  if (h.bm25Rank) return t('esplora.ricerca.matchText', { text: h.bm25Rank });
-  if (h.vecRank) return t('esplora.ricerca.matchMeaning', { meaning: h.vecRank });
+  if (base) return base;
+  if (h.exactRank) return t('esplora.ricerca.matchExact', { exact: h.exactRank });
   return '—';
 }
 
@@ -101,6 +109,7 @@ function HitCard({
   const label = `${hit.path}:${hit.startLine}-${hit.endLine}`;
   const bm25Fill = rankFill(hit.bm25Rank);
   const vecFill = rankFill(hit.vecRank);
+  const exactFill = rankFill(hit.exactRank ?? null);
 
   return (
     <>
@@ -115,7 +124,7 @@ function HitCard({
         </span>
       </div>
 
-      {(hit.bm25Rank || hit.vecRank) && (
+      {(hit.bm25Rank || hit.vecRank || hit.exactRank) && (
         <div className="ricerca-rank-bars">
           {hit.bm25Rank && (
             <span className="ricerca-rank-pill">
@@ -135,6 +144,17 @@ function HitCard({
                 <span
                   className="ricerca-rank-fill"
                   style={{ transform: `scaleX(${vecFill})` }}
+                />
+              </span>
+            </span>
+          )}
+          {hit.exactRank && (
+            <span className="ricerca-rank-pill">
+              <span>{t('esplora.ricerca.rankExact', { n: hit.exactRank })}</span>
+              <span className="ricerca-rank-track" aria-hidden="true">
+                <span
+                  className="ricerca-rank-fill"
+                  style={{ transform: `scaleX(${exactFill})` }}
                 />
               </span>
             </span>

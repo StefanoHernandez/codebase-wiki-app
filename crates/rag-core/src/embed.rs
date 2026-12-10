@@ -136,6 +136,31 @@ pub fn load_installed_reranker() -> Result<Option<Reranker>, String> {
     Ok(Some(Reranker(model)))
 }
 
+/// Re-orders fused hits using the cross-encoder reranker if provided, keeping top `k`.
+#[cfg(feature = "embed")]
+pub fn rerank_hits(
+    reranker: Option<&mut Reranker>,
+    query: &str,
+    hits: Vec<crate::Hit>,
+    k: usize,
+) -> Result<Vec<crate::Hit>, String> {
+    let Some(r) = reranker else {
+        return Ok(hits.into_iter().take(k).collect());
+    };
+    if hits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let texts: Vec<&str> = hits.iter().map(|h| h.text.as_str()).collect();
+    let order = r
+        .0
+        .rerank(query, texts.as_slice(), false, None)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|x| (x.index, x.score))
+        .collect::<Vec<_>>();
+    Ok(apply_order(hits, &order, k))
+}
+
 /// Hybrid search, then (if a reranker is given) cross-encoder re-ordering of the top candidates.
 #[cfg(feature = "embed")]
 pub fn search_reranked(
@@ -151,15 +176,7 @@ pub fn search_reranked(
         return store.search(query_vec, query, source, k, path_glob);
     };
     let hits = store.search(query_vec, query, source, RERANK_POOL.max(k), path_glob)?;
-    let texts: Vec<&str> = hits.iter().map(|h| h.text.as_str()).collect();
-    let order = r
-        .0
-        .rerank(query, texts.as_slice(), false, None)
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|x| (x.index, x.score))
-        .collect::<Vec<_>>();
-    Ok(apply_order(hits, &order, k))
+    rerank_hits(Some(r), query, hits, k)
 }
 
 #[cfg_attr(not(feature = "embed"), allow(dead_code))]

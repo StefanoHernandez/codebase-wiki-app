@@ -194,8 +194,8 @@ pub fn run_search(repo: Option<&Path>, k: usize, glob: Option<&str>, query: &str
                         "{}",
                         serde_json::json!({"path": h.path, "start_line": h.start_line, "end_line": h.end_line,
                             "source": h.source, "score": h.score, "snippet": h.text,
-                            "bm25_rank": h.bm25_rank, "vec_rank": h.vec_rank, "fused_rank": h.fused_rank,
-                            "reranked": reranked, "stale": stale})
+                            "bm25_rank": h.bm25_rank, "vec_rank": h.vec_rank, "exact_rank": h.exact_rank,
+                            "fused_rank": h.fused_rank, "reranked": reranked, "stale": stale})
                     );
                 } else {
                     println!("{}:{}-{} score={:.4}", h.path, h.start_line, h.end_line, h.score);
@@ -227,6 +227,11 @@ fn search_hits(
     let root = resolve_repo(repo)?;
     let spec = active_spec()?;
     let store = Store::open_reader(&index_path(&repo_id(&root)), spec.dims, spec.id)?;
+    // Same rule as `serve`: re-check the current private terms; unreadable terms → no results (fail-closed).
+    let terms = match wiki_root(&root) {
+        Some(w) => wiki_core::read_private_terms(&root.join(w))?,
+        None => None,
+    };
     let mut embedder = load_embedder(spec, &model_dir(spec.id))?;
     let qv = embedder.embed_query(query)?;
     let source = FileSource::Code;
@@ -235,12 +240,15 @@ fn search_hits(
         None
     });
     let reranked = reranker.is_some();
-    let hits = rag_core::embed::search_reranked(&store, reranker.as_mut(), &qv, query, source, k.clamp(1, 20), glob)?;
-    // Same rule as `serve`: re-check the current private terms; unreadable terms → no results.
-    let terms = match wiki_root(&root) {
-        Some(w) => wiki_core::read_private_terms(&root.join(w))?,
-        None => None,
+    let k = k.clamp(1, 20);
+    let pool = if reranked {
+        rag_core::embed::RERANK_POOL.max(k)
+    } else {
+        k
     };
+    let base_hits = store.search(&qv, query, source, pool, glob)?;
+    let fused = rag_core::fuse_live_hits(&root, &store, base_hits, query, pool, glob, terms.as_deref())?;
+    let hits = rag_core::embed::rerank_hits(reranker.as_mut(), query, fused, k)?;
     let mut out = Vec::new();
     for h in hits {
         if terms.as_deref().is_some_and(|t| {
