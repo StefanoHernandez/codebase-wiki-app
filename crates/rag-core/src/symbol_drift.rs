@@ -893,8 +893,6 @@ mod tests {
             !hits.iter().any(|h| h.symbol == "node_modules"),
             "node_modules should be ignored: {hits:?}"
         );
-        for h in &hits {
-            eprintln!("REAL WIKI DRIFT: {h:?}");
-        }
+        assert!(hits.is_empty(), "unexpected symbol drift in repo wiki: {hits:?}");
     }
 }

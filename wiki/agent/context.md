@@ -2,7 +2,7 @@
 type: AgentNote
 title: Contesto per gli agenti
 description: Obiettivi, regole non negoziabili, comandi e fatti verificati dell'app Codebase Wiki.
-generated: { by: antigravity/unknown, at: 2026-11-19T16:48:30Z }
+generated: { by: antigravity/unknown, at: 2026-12-10T10:10:00Z }
 sources:
   - README.md
   - Cargo.toml
@@ -11,7 +11,10 @@ sources:
   - .github/workflows/build.yml
   - wiki/index.md
   - wiki/SCHEMA.md
-source_commit: 0fe1aa3
+  - crates/rag-core/src/paths.rs
+  - crates/rag-core/src/files.rs
+  - crates/wiki-mcp/src/serve.rs
+source_commit: 6c902d9
 confidence: high
 ---
 
@@ -40,10 +43,10 @@ confidence: high
 <!-- wiki:commands -->
 | Scopo | Comando | Verificato |
 | --- | --- | --- |
-| Test frontend | `node --test tests/*.test.ts` (`npm test`) | 2026-11-19 @0fe1aa3 → 197 pass |
-| Test Rust | `cargo test --workspace` | 2026-11-19 @0fe1aa3 → 140 pass (14 app + 67 rag-core + 58 wiki-core + 1 wiki-mcp) |
-| Clippy Rust | `cargo clippy --workspace --all-targets` | 2026-11-19 @0fe1aa3 → 0 avvisi |
-| Build frontend | `./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build` (`npm run build`) | 2026-11-19 @0fe1aa3 → ok (0 errori TS, Vite ok) |
+| Test frontend | `node --test tests/*.test.ts` (`npm test`) | 2026-12-10 @6c902d9 → 199 pass |
+| Test Rust | `cargo test --workspace --features wiki-mcp/embed` | 2026-12-10 @6c902d9 → 163 pass (14 app + 84 rag-core + 58 wiki-core + 6 wiki-mcp unit + 1 wiki-mcp integration) |
+| Clippy Rust | `cargo clippy --workspace --all-targets --features wiki-mcp/embed -- -D warnings` | 2026-12-10 @6c902d9 → 0 avvisi |
+| Build frontend | `./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build` (`npm run build`) | 2026-12-10 @6c902d9 → ok (0 errori TS, Vite ok) |
 | App in sviluppo | `npm run tauri dev` | 2026-11-19 @0fe1aa3 → finestra avviata, grafo e trascinamento rami provati da Stefano |
 | Bundle macOS locale | `npm run build:app` (senza chiave di firma: `npx tauri build` da solo fallisce) | 2026-11-13 @224232f → `Codebase Wiki.app` 89 MB |
 | Eseguibile di ricerca | `cargo build -p wiki-mcp --release --features embed` | 2026-11-11 @fe7bba6 |
@@ -58,7 +61,7 @@ Non ricavarli di nuovo. Ricontrolla un fatto solo se la sua prova è cambiata o 
 | Validatore incluso | plugin 0.16.0, formato 0.12.0 | `python3 resources/validate-wiki.py --version` | 2026-11-19 @0763ea1 |
 | Cartella dati RAG | `<data_local_dir>/com.codebasewiki.app/rag`, sovrascrivibile con `CODEBASE_WIKI_DATA_DIR` | `crates/rag-core/src/paths.rs` (`data_dir`) | 2026-11-11 @206cc3c |
 | L'indice contiene | solo codice e config: niente cartella wiki, Markdown, testo, dati e log | `crates/rag-core/src/files.rs` (`list_files`) | 2026-11-11 @206cc3c |
-| Tool MCP | `search_code`, `index_status`, `list_repos` | `crates/wiki-mcp/src/serve.rs` | 2026-11-11 @206cc3c |
+| Tool MCP | `search_code`, `index_status`, `list_repos`, `check_symbol_drift` | `crates/wiki-mcp/src/serve.rs` | 2026-12-10 @6c902d9 |
 | CI | job `test` su ubuntu-22.04, build su windows-latest, macos-latest (aarch64), ubuntu-24.04; i tag `v*` creano una release in bozza | `.github/workflows/build.yml`; run 43073107982 verde | 2026-11-11 @206cc3c |
 
 **Errori già corretti, da non reintrodurre:** "il RAG deve cercare anche nella wiki" → solo codice ([0004](../project/decisions/0004-rag-solo-codice.md)); "il reranker è più preciso" → sul codice ha peggiorato il primo risultato ([0005](../project/decisions/0005-reranker-facoltativo.md)).

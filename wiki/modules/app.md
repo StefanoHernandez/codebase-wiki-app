@@ -2,7 +2,7 @@
 type: Module
 title: App (frontend e backend Tauri)
 description: Viste, azioni umane e modifiche chirurgiche alla wiki.
-generated: { by: antigravity/unknown, at: 2026-11-19T16:46:30Z }
+generated: { by: antigravity/unknown, at: 2026-12-10T10:10:00Z }
 sources:
   - src/App.tsx
   - src/main.tsx
@@ -26,11 +26,14 @@ sources:
   - src/lib/graph-history.ts
   - src/lib/graph-physics.ts
   - src/lib/rag-format.ts
+  - src/lib/budgets.ts
   - src/lib/updates.ts
   - src/state/updates.tsx
+  - src/types/snapshot.ts
   - src/views/Grafo.tsx
   - src/views/grafo-canvas.ts
   - src/views/Ricerca.tsx
+  - src/views/Salute.tsx
   - src/views/SemanticRadar.tsx
   - src/api.ts
   - src-tauri/src/main.rs
@@ -39,7 +42,7 @@ sources:
   - src-tauri/src/commands/rag.rs
   - src-tauri/src/commands/plugin.rs
   - src-tauri/src/commands/python.rs
-source_commit: e7d8aa2
+source_commit: 6c902d9
 confidence: high
 ---
 
@@ -57,9 +60,9 @@ Tutte le viste principali sono caricate on-demand con `React.lazy` in `src/views
 | Lavori | kanban del tracker, Prossimi passi, promuovi / chiudi ⚫; dalla colonna `Depends on` ogni scheda dice "Pronto" o cosa aspetta (`lib/dependencies.ts`) |
 | Decisioni | ADR `proposed` da accettare o rifiutare; le `accepted` il cui codice governato è cambiato dopo portano "codice cambiato" e, aperte, "È ancora valida?" con i file e "Copia il prompt di verifica" |
 | Handoff | il baton per il prossimo agente, sola lettura, con avvisi di ritardo |
-| Salute | in testa una risposta sola (% di pagine verificate e aggiornate; drift, mai verificate, problemi di struttura, rischi gravi senza responsabile); sotto cinque carte (Fiducia, Struttura, Dimensioni, Rischi, Log) con il numero chiave: un clic apre il dettaglio sotto, una sezione alla volta (un link a una pagina o a un rischio apre la sua). Fiducia spiega i quattro livelli; Dimensioni conta la lettura iniziale come il plugin (`lib/budgets.ts`: SCHEMA, pagine core, ultime 10 voci del log; senza CLAUDE.md/AGENTS.md) e avvisa quando la tabella Budgets di SCHEMA ha ancora i valori di prima del plugin 0.16 |
+| Salute | in testa una risposta sola (% di pagine verificate e aggiornate; drift, mai verificate, problemi di struttura, rischi gravi senza responsabile); sotto sei carte (Fiducia, Struttura, Simboli, Dimensioni, Rischi, Log) con il numero chiave: un clic apre il dettaglio sotto, una sezione alla volta (un link a una pagina o a un rischio apre la sua). Fiducia spiega i quattro livelli; Simboli esegue `checkSymbolDrift` (`check_symbol_drift` in-process) e mostra la tabella dei simboli mancanti o spostati con il pulsante di copia del prompt di riverifica per pagina; Dimensioni conta la lettura iniziale come il plugin (`lib/budgets.ts`: `CLAUDE.md`/`AGENTS.md` da `agentEntryFiles` per parità byte-per-byte, SCHEMA, pagine core, ultime 10 voci del log) e avvisa quando la tabella Budgets di SCHEMA ha ancora i valori di prima del plugin 0.16 |
 | Grafo | tre viste con lo stesso selettore Mappa · Grafo · Elenco (`LensSwitch`); si apre sulla **Mappa** (`Mappa.tsx`, `lib/treemap.ts`): le cartelle del codice come riquadri, le cartelle principali con le sottocartelle dentro (un livello), area = numero di file, colore = copertura della wiki (verde descritti, ambra in drift, grigio senza pagina) con barra delle proporzioni; clic seleziona, doppio clic o Invio entra, percorso in alto per risalire; pannello a destra con le pagine che descrivono l'area, le decisioni che la toccano, i file senza pagina e "Copia il prompt per l'agente". "Elenco" è la lente Copertura e "Grafo" il grafo dei collegamenti (su richiesta con `scheduleDraw`, zero CPU a riposo): layout radiale + forza largo stile Obsidian (`GraphSimulation` in `lib/graph-physics.ts`) con adattamento automatico all'apertura e zoom centrato sul cursore; wiki ↔ codice su canvas 2D (`Grafo.tsx`, `grafo-canvas.ts`): nodi piatti con colore tenue e forma per categoria (`--graph-cat-*` in `grafo.css`, lontani da cobalto, ambra e rosso; bersaglio per le pagine core, triangolo per contesto e handoff, disco per i temi, anello per le decisioni, rombo per tracker e rischi, quadrato per il codice; nodi `core` ingranditi `1.48×` min `7.5px`), cobalto (`--human`) solo per il nodo in primo piano, anelli di stato per drift ed errori, trascinamento interattivo dei nodi con fisica a molle (il ramo collegato segue il nodo spostato e si assesta a zero CPU al rilascio; clic secco apre `PageDrawer`), pan/zoom/adatta, esploratore file laterale stile Obsidian a sinistra (evidenziazione al passaggio/clic con centramento sul nodo e apertura in `PageDrawer`), illuminazione del ramo al passaggio e pillole anti-collisione; **▶ Storia** riproduce la crescita commit per commit (`lib/graph-history.ts`); lente **Copertura** (`Copertura.tsx`, `lib/coverage.ts`): per modulo (prime due cartelle) quanti file di codice sono descritti, in drift o senza pagina, con l'elenco dei file, le pagine che li descrivono e "Copia il prompt per l'agente" per documentare quelli scoperti; l'apertura di un file nel `PageDrawer` sposta l'HUD e nasconde i suggerimenti |
-| Ricerca | workbench semantico (`Ricerca.tsx`, `SemanticRadar.tsx`): ricerca in evidenza, sopra i risultati del codice "Nella wiki" con le pagine che citano le parole cercate (`lib/wiki-search.ts`, in memoria, senza indice), filtri estensione dinamici (`availableExtensions` in `lib/rag-format.ts`) / no-test, chip ultime query MCP filtrati con `isMaskedPrivateQuery`, telemetria compatta, Indicizza/Annulla con conferma `<Dialog>` (`human={false}`), **mappa dei risultati** statica (centro = query, distanza = punteggio rispetto al migliore, settori parole chiave / significato / entrambi, ambra se il file è cambiato dopo l'indicizzazione) e risultati in **Lista** (il punto scelto sulla mappa evidenzia e porta in vista il risultato) con barre BM25/Vec, evidenziazione termini, copia citazione e apertura in `PageDrawer` |
+| Ricerca | workbench semantico (`Ricerca.tsx`, `SemanticRadar.tsx`): ricerca in evidenza, sopra i risultati del codice "Nella wiki" con le pagine che citano le parole cercate (`lib/wiki-search.ts`, in memoria, senza indice), filtri estensione dinamici (`availableExtensions` in `lib/rag-format.ts`) / no-test, chip ultime query MCP filtrati con `isMaskedPrivateQuery`, telemetria compatta, Indicizza/Annulla con conferma `<Dialog>` (`human={false}`), **mappa dei risultati** statica (centro = query, distanza = punteggio rispetto al migliore, settori parole chiave / significato / entrambi, ambra se il file è cambiato dopo l'indicizzazione) e risultati in **Lista** (il punto scelto sulla mappa evidenzia e porta in vista il risultato) con barre BM25 / Vec / Esatto (`exactRank`), evidenziazione termini, copia citazione e apertura in `PageDrawer` |
 | Pannello pagina | `components/PageDrawer.tsx`, aperto da Grafo, Copertura e Ricerca: livello di fiducia, fatti del frontmatter, sorgenti e pagina; se la pagina è in drift o ha segni ⚠️ da riverificare, "Copia il prompt di riverifica" prepara la richiesta per l'agente |
 | Impostazioni | profilo, tema, modelli (con conferma `<Dialog>` per download, `human={false}`), collegamento degli agenti (MCP), plugin per agente (installa / aggiorna, `lib/plugin.ts`), "Controlla aggiornamenti" |
 | Barra laterale e sistema visivo | tema **Carbon & Cobalt** (`styles/tokens.css`, `styles/components.css`) con icona `00_modern` cobalto (`src-tauri/icons/`, `src/assets/mark.svg`); Icon Rail sottile (`58px`, espandibile a `212px` in `cw.railExpanded`), header contestuale (`ProjectSwitcher` con `verifiedShare`, reload git e `⌘K`), `LaunchIntro` animata all'avvio una volta per sessione (`cw.introShown`, rispetta `prefers-reduced-motion`, identità dell'app) e luce che segue il cursore sulle superfici con throttling `requestAnimationFrame` |
@@ -100,7 +103,7 @@ Tutte le viste principali sono caricate on-demand con `React.lazy` in `src/views
 all'apertura del progetto e dopo 5 secondi di quiete del watcher, se esiste già.
 
 ## Comandi Tauri
-Organizzati in `src-tauri/src/commands/{mod.rs,python.rs,rag.rs,plugin.rs}` e registrati in `src-tauri/src/main.rs`: progetto e recenti, snapshot (con `includeRepoFiles`), lettura/scrittura wiki, diff dei sorgenti, lint, prompt dei workflow, e i comandi `rag_*` / `plugin_*` (con gate `opened_repo` su tutti i comandi `repo`-scoped, stato e modelli letti in-process via `rag-core`, ricerca CLI con separatore `--`, cache 15 min per `latest_plugin_version` e arresto sidecar in `RunEvent::Exit`). Nel frontend il solo modulo autorizzato a importare `@tauri-apps/*` è `src/api.ts`.
+Organizzati in `src-tauri/src/commands/{mod.rs,python.rs,rag.rs,plugin.rs}` e registrati in `src-tauri/src/main.rs`: progetto e recenti, snapshot (con `includeRepoFiles`), lettura/scrittura wiki, diff dei sorgenti, lint, `check_symbol_drift`, prompt dei workflow, e i comandi `rag_*` / `plugin_*` (con gate `opened_repo` su tutti i comandi `repo`-scoped, stato e modelli letti in-process via `rag-core`, ricerca CLI con separatore `--`, cache 15 min per `latest_plugin_version` e arresto sidecar in `RunEvent::Exit`). Nel frontend il solo modulo autorizzato a importare `@tauri-apps/*` è `src/api.ts`.
 
 ## Test collegati
 `tests/md-edit.test.ts`, `tests/human-actions.test.ts`, `tests/attention.test.ts`,

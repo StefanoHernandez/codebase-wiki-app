@@ -2,12 +2,12 @@
 type: Project
 title: Tracker dei lavori
 description: Unica fonte dello stato dei lavori dell'app Codebase Wiki.
-generated: { by: antigravity/unknown, at: 2026-11-19T10:45:00Z }
+generated: { by: antigravity/unknown, at: 2026-12-10T10:10:00Z }
 sources:
   - wiki/log.md
   - wiki/agent/handoff.md
   - .github/workflows/build.yml
-source_commit: 0763ea1
+source_commit: 6c902d9
 confidence: high
 ---
 
@@ -21,7 +21,7 @@ aperti sotto sono stati aperti da Stefano il 2026-11-11, nella sessione con Clau
 ## Prossimi passi
 <!-- wiki:next -->
 
-**In una riga:** 0.8.0 pubblicata il 2026-11-18 (tema Carbon & Cobalt, mappa del codice, copertura, prompt per l'agente, Per te con novità, Salute a carte, Ricerca con pagine wiki); nel working tree applicate correzioni di sicurezza, prestazioni, qualità codice (0 avvisi clippy) e allineamento wiki. Restano aperte le prove a mano e sul campo (T1–T6).
+**In una riga:** 0.8.2 pubblicata (`v0.8.2`, grafo largo stile Obsidian e trascinamento rami); sul branch `feat/rag2-symbol-drift` completati hardening (versioni Tauri bloccate, `malloc_trim(0)` Linux, parità `coreRead` + parser/validatore), RAG 2.0 ibrido (`SCHEMA_VERSION = "4"` FTS5 4 colonne + AST + corsia live esatta, test E2E `.private-terms`, benchmark versionato) e rilevamento symbol drift (`tree-sitter` in Salute e MCP). Restano aperte le prove a mano e con modello ONNX reale (T1–T6).
 
 1. Provare l'app installata e un agente vero collegato via MCP (T1, T5) e lo scarico della memoria (T4)
 2. Adopt della copia della wiki di prova sul campo e azioni umane su una wiki 0.13 (T3)
@@ -35,9 +35,9 @@ aperti sotto sono stati aperti da Stefano il 2026-11-11, nella sessione con Clau
 | T1 | ⚪ | Prova a mano della 0.3.1 installata dal `.dmg` | aperta dal Finder: trova Python ≥3.10 (o lo dice in Salute); Ricerca indicizza e cerca; "Collega" scrive la config; con la firma ad-hoc Gatekeeper propone "Apri comunque" e non "danneggiata" | Stefano | prova a mano | ⚠️ NOT VERIFIED - non ancora fatta |
 | T2 | ⚪ | Prova su Windows | installer `.exe` funziona; azioni umane e ricerca vanno; "Collega Claude Code" e "Installa plugin" trovano `claude.cmd`/`codex.cmd` o mostrano il comando | Stefano | prova a mano su Windows | ⚠️ NOT VERIFIED - prima prova 2026-11-13 (0.5.1): una console a ogni processo e apertura del progetto senza risposta; correzione sul branch `fix/windows-console`, Rust non ancora compilato ([log](../log.md)) |
 | T3 | ⚪ | Adopt della copia della wiki di prova sul campo alla 0.13.1 e prova delle azioni umane | copia adottata con `50-benchmark/results/**` in Excluded paths; promuovi, chiudi ⚫, accetta decisione, firma; `validate-wiki.py --json` senza finding nuovi e `git diff` solo righe attese + log | Claude (agente) | `python3 resources/validate-wiki.py --json field-test/docs` | ⚠️ NOT VERIFIED - copia pronta, adopt non fatto |
-| T4 | ⚪ | Verificare che il server MCP liberi i modelli dopo 5 minuti senza ricerche | in Monitoraggio Attività `codebase-wiki-mcp serve` scende da ~1–2 GB a pochi MB | unknown | Monitoraggio Attività dopo una ricerca + 6 minuti | ⚠️ NOT VERIFIED - codice in `crates/wiki-mcp/src/serve.rs` (`unload_when_idle`), mai osservato |
+| T4 | ⚪ | Verificare che il server MCP liberi i modelli dopo 5 minuti senza ricerche | in Monitoraggio Attività `codebase-wiki-mcp serve` scende da ~1–2 GB a pochi MB | unknown | Monitoraggio Attività dopo una ricerca + 6 minuti | ⚠️ NOT VERIFIED - unit test `idle_models_drop_and_trim_runs_cleanly` (`drop_idle_models` + Linux `malloc_trim(0)`) verde @6c902d9; calo RSS ONNX reale in Monitoraggio Attività mai osservato (nessun modello ONNX locale) |
 | T5 | ⚪ | Prova di un agente reale collegato alla 0.3.1 | una domanda dove/come usa `search_code` con una query in inglese; una su stato o rischi apre la wiki da `index.md` | Stefano | sessione Claude Code o Codex dopo il riavvio | ⚠️ NOT VERIFIED - provato solo con il server 0.2.0 |
-| T6 | ⚪ | Prova di privacy del RAG | un termine di `.private-terms` messo in un file di codice non compare mai nei risultati di `search_code` | unknown | `codebase-wiki-mcp search` su repo di prova | ⚠️ NOT VERIFIED - coperto solo da test unitari (`filter_private_chunks`) |
+| T6 | ⚪ | Prova di privacy del RAG | un termine di `.private-terms` messo in un file di codice non compare mai nei risultati di `search_code` | unknown | `codebase-wiki-mcp search` su repo di prova con modello installato | ⚠️ NOT VERIFIED - test d'integrazione `private_terms_e2e_blocks_indexed_dirty_paths_and_activity_logs` (indice + file dirty + path + activity log) verde @6c902d9; prova CLI `codebase-wiki-mcp search` con pesi ONNX reali non eseguita (nessun modello ONNX locale) |
 
 ## Proposte
 <!-- wiki:proposals -->
