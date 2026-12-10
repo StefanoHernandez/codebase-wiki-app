@@ -165,7 +165,7 @@ export const revisione = {
   'revisione.health.overLimit': 'Pagine oltre il limite ({size})',
   'revisione.health.noneOverLimit': 'Nessuna pagina supera il limite per pagina.',
   'revisione.health.coreRead': 'Lettura iniziale dell\'agente',
-  'revisione.health.coreReadHint': 'Quello che un agente legge a ogni nuova sessione: SCHEMA.md, indice, contesto, handoff, tracker, rischi, troubleshooting, glossario e le ultime 10 voci del log. Il file d\'ingresso dell\'agente (CLAUDE.md o AGENTS.md) è fuori dalla wiki e non è contato.',
+  'revisione.health.coreReadHint': 'Quello che un agente legge a ogni nuova sessione: CLAUDE.md/AGENTS.md (quando presenti), SCHEMA.md, indice, contesto, handoff, tracker, rischi, troubleshooting, glossario e le ultime 10 voci del log.',
   'revisione.health.approx': '(senza CLAUDE.md / AGENTS.md)',
   'revisione.health.log': 'Log',
   'revisione.health.risks': 'Rischi',

@@ -6295,6 +6295,7 @@ dependencies = [
 name = "wiki-mcp"
 version = "0.8.2"
 dependencies = [
+ "libc",
  "rag-core",
  "rmcp",
  "serde",

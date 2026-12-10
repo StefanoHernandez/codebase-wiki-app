@@ -94,7 +94,10 @@ export default function Salute() {
     (p) => p.relPath !== logRel && p.sizeBytes > budgets.singlePageBytes,
   );
 
-  const core = useMemo(() => coreRead(project.pages, coreMap), [project.pages, coreMap]);
+  const core = useMemo(
+    () => coreRead(project.pages, coreMap, project.snapshot?.agentEntryFiles ?? []),
+    [project.pages, coreMap, project.snapshot?.agentEntryFiles],
+  );
   // Limits still at the values written before plugin 0.16 (20 KB page, 60 KB core read).
   const oldSchemaBudgets = budgets.singlePageBytes === 20 * 1024 || budgets.coreReadBytes === 60 * 1024;
 
@@ -386,8 +389,12 @@ export default function Salute() {
                 className="field-hint"
                 title={t('revisione.health.coreReadHint')}
               >
-                {' '}
-                {t('revisione.health.approx')}
+                {project.snapshot?.agentEntryFiles === undefined && (
+                  <>
+                    {' '}
+                    {t('revisione.health.approx')}
+                  </>
+                )}
               </span>
             </p>
             <p className="salute-budget-value">

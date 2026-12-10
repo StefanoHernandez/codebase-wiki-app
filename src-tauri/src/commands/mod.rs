@@ -177,6 +177,7 @@ fn snapshot_for(repo: &Path, include_repo_files: bool) -> Result<WikiSnapshot, S
                 pages: Vec::new(),
                 repo_files,
                 changed_files_by_page: BTreeMap::new(),
+                agent_entry_files: Vec::new(),
             })
         }
     }

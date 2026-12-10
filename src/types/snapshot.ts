@@ -15,6 +15,11 @@ export interface WikiPageEntry {
   readError?: string | null;
 }
 
+export interface WikiEntryFile {
+  relPath: string;
+  sizeBytes: number;
+}
+
 export interface WikiSnapshot {
   repoPath: string;
   wikiRoot: string | null;
@@ -24,6 +29,7 @@ export interface WikiSnapshot {
   pages: WikiPageEntry[];
   repoFiles: string[];
   changedFilesByPage: Record<string, string[]>;
+  agentEntryFiles?: WikiEntryFile[];
 }
 
 export interface RepoFilePayload {

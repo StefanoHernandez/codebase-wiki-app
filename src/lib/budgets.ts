@@ -21,9 +21,13 @@ export function lastLogEntriesBytes(markdown: string, n = 10): number {
 export function coreRead(
   pages: Array<{ relPath: string; sizeBytes: number; markdown: string }>,
   coreMap: Record<string, string>,
+  entryFiles: Array<{ relPath: string; sizeBytes: number }> = [],
 ): { items: Array<{ path: string; bytes: number }>; total: number } {
   const byPath = new Map(pages.map((p) => [p.relPath, p]));
   const items: Array<{ path: string; bytes: number }> = [];
+  for (const e of entryFiles) {
+    items.push({ path: e.relPath, bytes: e.sizeBytes });
+  }
   for (const path of ['SCHEMA.md', ...CORE_READ_ROLES.map((r) => coreMap[r]).filter(Boolean)]) {
     const page = byPath.get(path);
     if (page) items.push({ path, bytes: page.sizeBytes });

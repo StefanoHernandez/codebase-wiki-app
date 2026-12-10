@@ -26,3 +26,6 @@ rmcp = { version = "=3.9.0", default-features = false, features = [
 ] }
 tokio = { version = "=1.54.1", features = ["rt", "rt-multi-thread", "macros", "io-std", "io-util"] }
 serde = { version = "=1.0.229", features = ["derive"] }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "=0.2.191"

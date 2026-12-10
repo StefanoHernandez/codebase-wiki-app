@@ -345,6 +345,20 @@ mod tests {
         assert_eq!(logged_query("where is x", Ok(None)), "where is x");
         assert_eq!(logged_query("where is x", Ok(Some("Acme".into()))), "where is x");
     }
+
+    #[test]
+    fn idle_models_drop_and_trim_runs_cleanly() {
+        if let Ok(mut t) = LAST_SEARCH.lock() {
+            *t = None;
+        }
+        assert!(!drop_idle_models(Duration::ZERO));
+        if let Ok(mut t) = LAST_SEARCH.lock() {
+            *t = Some(Instant::now());
+        }
+        assert!(drop_idle_models(Duration::ZERO));
+        let is_none = LAST_SEARCH.lock().map(|t| t.is_none()).unwrap_or(false);
+        assert!(is_none);
+    }
 }
 
 #[tool_handler]
@@ -381,21 +395,35 @@ pub fn run(repo: Option<&std::path::Path>) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn drop_idle_models(timeout: Duration) -> bool {
+    let idle = LAST_SEARCH
+        .lock()
+        .map(|t| t.is_some_and(|t| t.elapsed() >= timeout))
+        .unwrap_or(false);
+    if idle {
+        if let Ok(mut e) = EMBEDDER.lock() {
+            *e = None;
+        }
+        if let Ok(mut r) = RERANKER.lock() {
+            *r = None;
+        }
+        if let Ok(mut t) = LAST_SEARCH.lock() {
+            *t = None;
+        }
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        unsafe {
+            libc::malloc_trim(0);
+        }
+        true
+    } else {
+        false
+    }
+}
+
 /// Drops the models after IDLE without searches; the next search loads them again (a few seconds).
 fn unload_when_idle() {
     loop {
         std::thread::sleep(Duration::from_secs(30));
-        let idle = LAST_SEARCH.lock().map(|t| t.is_some_and(|t| t.elapsed() > IDLE)).unwrap_or(false);
-        if idle {
-            if let Ok(mut e) = EMBEDDER.lock() {
-                *e = None;
-            }
-            if let Ok(mut r) = RERANKER.lock() {
-                *r = None;
-            }
-            if let Ok(mut t) = LAST_SEARCH.lock() {
-                *t = None;
-            }
-        }
+        drop_idle_models(IDLE);
     }
 }

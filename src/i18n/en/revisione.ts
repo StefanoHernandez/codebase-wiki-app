@@ -167,7 +167,7 @@ export const revisione: Record<keyof typeof it, string> = {
   'revisione.health.overLimit': 'Pages over the limit ({size})',
   'revisione.health.noneOverLimit': 'No page exceeds the per-page limit.',
   'revisione.health.coreRead': 'Agent\'s first read',
-  'revisione.health.coreReadHint': 'What an agent reads at every new session: SCHEMA.md, index, context, handoff, tracker, risks, troubleshooting, glossary and the last 10 log entries. The agent entry file (CLAUDE.md or AGENTS.md) is outside the wiki and not counted.',
+  'revisione.health.coreReadHint': 'What an agent reads at every new session: CLAUDE.md/AGENTS.md (when present), SCHEMA.md, index, context, handoff, tracker, risks, troubleshooting, glossary and the last 10 log entries.',
   'revisione.health.approx': '(without CLAUDE.md / AGENTS.md)',
   'revisione.health.log': 'Log',
   'revisione.health.risks': 'Risks',

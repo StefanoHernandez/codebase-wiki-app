@@ -20,6 +20,13 @@ pub struct WikiPageEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WikiEntryFile {
+    pub rel_path: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WikiSnapshot {
     pub repo_path: String,
     pub wiki_root: Option<String>,
@@ -29,6 +36,8 @@ pub struct WikiSnapshot {
     pub pages: Vec<WikiPageEntry>,
     pub repo_files: Vec<String>,
     pub changed_files_by_page: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub agent_entry_files: Vec<WikiEntryFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +527,8 @@ fn collect_wiki_pages_recursive(
             });
         }
     }
+
+
 }
 
 const FALLBACK_SKIP_DIRS: &[&str] = &[
@@ -603,6 +614,8 @@ fn collect_repo_files_recursive_inner(
             }
         }
     }
+
+
 }
 
 pub fn collect_repo_files_recursive(
@@ -668,6 +681,43 @@ pub fn collect_repo_files(repo_path: &Path) -> Vec<String> {
     files
 }
 
+pub fn collect_agent_entry_files(repo_path: &Path) -> Vec<WikiEntryFile> {
+    let mut entries = Vec::new();
+    let Ok(canon_repo) = repo_path.canonicalize() else {
+        return entries;
+    };
+    let mut seen_canonical = std::collections::HashSet::new();
+
+    for name in &["CLAUDE.md", "AGENTS.md"] {
+        let full_path = repo_path.join(name);
+        let Ok(meta) = fs::symlink_metadata(&full_path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(canon_file) = full_path.canonicalize() else {
+            continue;
+        };
+        if !canon_file.starts_with(&canon_repo) {
+            continue;
+        }
+        if seen_canonical.contains(&canon_file) {
+            continue;
+        }
+        seen_canonical.insert(canon_file);
+        let size_bytes = meta.len();
+        entries.push(WikiEntryFile {
+            rel_path: (*name).to_string(),
+            size_bytes,
+        });
+    }
+    entries
+}
+
 /// Reads every wiki page plus git/drift state. Lint is not run here; call
 /// `validator::run_structural_lint` separately.
 pub fn load_wiki_snapshot(repo_path: &Path, wiki_root: &str) -> Result<WikiSnapshot, String> {
@@ -725,6 +775,7 @@ pub fn load_wiki_snapshot_opts(
         }
     }
 
+    let agent_entry_files = collect_agent_entry_files(repo_path);
     let schema_md = pages
         .iter()
         .find(|p| p.wiki_rel_path == "SCHEMA.md")
@@ -746,6 +797,7 @@ pub fn load_wiki_snapshot_opts(
         pages,
         repo_files,
         changed_files_by_page,
+        agent_entry_files,
     })
 }
 
@@ -1135,4 +1187,6 @@ mod tests {
             assert!(!paths.iter().any(|p| p.contains("leaked")));
         }
     }
+
+
 }
