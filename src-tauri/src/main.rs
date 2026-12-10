@@ -49,6 +49,7 @@ fn main() {
             commands::set_language,
             commands::open_release_page,
             commands::run_lint,
+            commands::check_symbol_drift,
             commands::git_user_name,
             commands::workflow_prompt,
             commands::rag_status,

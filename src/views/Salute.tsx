@@ -1,5 +1,6 @@
 import { locale, t, type Key } from '../i18n';
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { checkSymbolDrift, copyText, type SymbolDriftHit } from '../api';
 import { Empty } from '../components/Empty';
 import { UpgradeBanner } from '../components/Compat';
 import { Markdown } from '../components/Markdown';
@@ -43,7 +44,7 @@ function formatLintWhen(d: Date): string {
 }
 
 type PanelPage = { path: string; markdown: string };
-type Section = 'trust' | 'structure' | 'budget' | 'risks' | 'log';
+type Section = 'trust' | 'structure' | 'symbols' | 'budget' | 'risks' | 'log';
 
 export default function Salute() {
   const project = useProject();
@@ -56,10 +57,42 @@ export default function Salute() {
   const [tierFilter, setTierFilter] = useState<TrustTier | ''>('');
   const [driftOnly, setDriftOnly] = useState(false);
   const [open, setOpen] = useState<Section | null>(null);
+  const [symbolDrift, setSymbolDrift] = useState<SymbolDriftHit[]>([]);
+  const [symbolDriftError, setSymbolDriftError] = useState<string | null>(null);
+  const [symbolDriftLoading, setSymbolDriftLoading] = useState(false);
 
   const signable = !project.actorError;
   const coreMap = project.schema?.coreMap ?? DEFAULT_CORE_MAP;
   const budgets = project.schema?.budgets ?? DEFAULT_SCHEMA_BUDGETS;
+
+  useEffect(() => {
+    const repo = project.current;
+    if (!repo || !project.snapshot?.wikiRoot) {
+      setSymbolDrift([]);
+      setSymbolDriftError(null);
+      setSymbolDriftLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSymbolDriftLoading(true);
+    setSymbolDriftError(null);
+    checkSymbolDrift(repo)
+      .then((hits) => {
+        if (!cancelled) setSymbolDrift(hits);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setSymbolDrift([]);
+          setSymbolDriftError(e instanceof Error ? e.message : String(e));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSymbolDriftLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.current, project.snapshot]);
 
   // A link to a page or a risk opens its section first, then scrolls to the row.
   useEffect(() => {
@@ -145,6 +178,16 @@ export default function Salute() {
       warn: findings.length > 0 || Boolean(lintError),
     },
     {
+      key: 'symbols',
+      title: t('revisione.health.symbols'),
+      value:
+        symbolDrift.length === 0
+          ? t('revisione.health.card.noSymbolDrift')
+          : t('revisione.health.card.symbolDrift', { n: symbolDrift.length }),
+      sub: t('revisione.health.card.symbolsSub'),
+      warn: symbolDrift.length > 0,
+    },
+    {
       key: 'budget',
       title: t('revisione.health.budget'),
       value: `${formatBytes(core.total)} / ${formatBytes(budgets.coreReadBytes)}`,
@@ -172,6 +215,27 @@ export default function Salute() {
     setReview(null);
     toast(t('revisione.health.reviewed'), 'human');
     if (path) stamp(path);
+  };
+
+  const copySymbolPrompt = (wikiPage: string) => {
+    const pageHits = symbolDrift.filter((h) => h.wikiPage === wikiPage);
+    if (pageHits.length === 0) return;
+    const sources = pageHits[0].sources.join(', ');
+    const items = pageHits
+      .map((h) =>
+        h.movedTo
+          ? t('revisione.health.symbolPromptMoved', { symbol: h.symbol, line: h.line, loc: h.movedTo })
+          : t('revisione.health.symbolPromptMissing', { symbol: h.symbol, line: h.line }),
+      )
+      .join('\n');
+    const prompt = t('revisione.health.symbolReverifyPrompt', {
+      page: wikiPage,
+      sources,
+      items,
+    });
+    void copyText(prompt)
+      .then(() => toast(t('revisione.handoff.promptCopied')))
+      .catch(() => toast(t('revisione.handoff.promptCopyFailed')));
   };
 
   return (
@@ -363,6 +427,54 @@ export default function Salute() {
         </section>
       )}
         </>
+      )}
+      {open === 'symbols' && (
+      <section className="group">
+        <h2 className="group-title">{t('revisione.health.symbols')}</h2>
+        {symbolDriftError && <p className="error-text">{symbolDriftError}</p>}
+        {symbolDriftLoading && symbolDrift.length === 0 && !symbolDriftError && (
+          <p className="muted">{t('revisione.health.checkingSymbols')}</p>
+        )}
+        {!symbolDriftLoading && !symbolDriftError && symbolDrift.length === 0 && (
+          <p className="muted">{t('revisione.health.noSymbolDriftIssues')}</p>
+        )}
+        {symbolDrift.length > 0 && (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{t('revisione.health.colPage')}</th>
+                <th>{t('revisione.health.colLine')}</th>
+                <th>{t('revisione.health.colSymbol')}</th>
+                <th>{t('revisione.health.colStatus')}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {symbolDrift.map((h) => (
+                <tr key={`${h.wikiPage}:${h.line}:${h.symbol}`}>
+                  <td>
+                    <button type="button" className="btn-link salute-table-path" onClick={() => openPage(h.wikiPage)}>
+                      {h.wikiPage}
+                    </button>
+                  </td>
+                  <td>{h.line}</td>
+                  <td className="salute-table-path">{h.symbol}</td>
+                  <td>
+                    {h.movedTo
+                      ? t('revisione.health.symbolMovedTo', { loc: h.movedTo })
+                      : t('revisione.health.symbolMissing')}
+                  </td>
+                  <td>
+                    <button type="button" className="btn" onClick={() => copySymbolPrompt(h.wikiPage)}>
+                      {t('revisione.health.copyReverifyPrompt')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
       )}
       {open === 'budget' && (
       <section className="group">

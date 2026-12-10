@@ -429,6 +429,18 @@ pub async fn run_lint(
 }
 
 #[tauri::command]
+pub async fn check_symbol_drift(
+    app: AppHandle,
+    repo: String,
+) -> Result<Vec<rag_core::SymbolDriftHit>, String> {
+    blocking(move || {
+        let canonical = opened_repo(&app, &repo)?;
+        rag_core::check_symbol_drift(&canonical)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn git_user_name(app: AppHandle, repo: String) -> Result<Option<String>, String> {
     blocking(move || Ok(wiki_core::git_user_name(&opened_repo(&app, &repo)?))).await
 }

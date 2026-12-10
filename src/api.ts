@@ -86,6 +86,18 @@ export function runLint(repo: string, pythonPath?: string | null): Promise<LintR
   return invoke('run_lint', { repo, pythonPath: pythonPath?.trim() || null });
 }
 
+export interface SymbolDriftHit {
+  wikiPage: string;
+  line: number;
+  symbol: string;
+  sources: string[];
+  movedTo: string | null;
+}
+
+export function checkSymbolDrift(repo: string): Promise<SymbolDriftHit[]> {
+  return invoke('check_symbol_drift', { repo });
+}
+
 export function gitUserName(repo: string): Promise<string | null> {
   return invoke('git_user_name', { repo });
 }

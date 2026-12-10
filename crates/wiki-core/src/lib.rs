@@ -21,8 +21,8 @@ pub use validator::{
 pub use watcher::{watch_repo, watch_repo_reporting, WatchHandle};
 pub use wiki_fs::{
     collect_agent_entry_files, collect_repo_files, collect_repo_files_recursive, content_has_forbidden_term,
-    is_private_terms_name, load_wiki_snapshot, load_wiki_snapshot_opts, read_private_terms,
-    read_repo_file_safe, read_wiki_file_safe, write_wiki_file_safe, write_wiki_files_safe,
+    extract_frontmatter_sources_and_commit, is_private_terms_name, load_wiki_snapshot, load_wiki_snapshot_opts,
+    read_private_terms, read_repo_file_safe, read_wiki_file_safe, write_wiki_file_safe, write_wiki_files_safe,
     wiki_content_sha256, RepoFilePayload, WikiEntryFile, WikiFileWrite, WikiPageEntry, WikiSnapshot,
 };
 pub use wiki_schema::{glob_match, parse_core_map_role, parse_excluded_globs};

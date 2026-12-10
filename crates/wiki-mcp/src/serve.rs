@@ -17,7 +17,7 @@ use rag_core::{
 };
 use wiki_core::{content_has_forbidden_term, read_private_terms};
 
-const INSTRUCTIONS: &str = "Local search over this repository's source code. Use `search_code` for *where/how* questions (where is X defined, how does Y work, what calls Z) before grepping; then read or grep the lines it points to. Write the query in English, even when the user writes in another language, and add the file, function or type names you expect (e.g. `graph builder wiki pages source files buildGraph`): code is in English and names weigh most. It does not cover the wiki or other docs: for status, decisions, risks, handoff and *why*, read the Codebase Wiki starting from its index page (Core map). Results marked `stale: true` changed after indexing: re-read those lines from disk before relying on them. Outside a repository (e.g. a desktop chat), call `list_repos` and pass `repo` to the other tools.";
+const INSTRUCTIONS: &str = "Local search over this repository's source code. Use `search_code` for *where/how* questions (where is X defined, how does Y work, what calls Z) before grepping; then read or grep the lines it points to. Write the query in English, even when the user writes in another language, and add the file, function or type names you expect (e.g. `graph builder wiki pages source files buildGraph`): code is in English and names weigh most. It does not cover the wiki or other docs: for status, decisions, risks, handoff and *why*, read the Codebase Wiki starting from its index page (Core map). Results marked `stale: true` changed after indexing: re-read those lines from disk before relying on them. Use `check_symbol_drift` to check active wiki pages against their listed code sources and find cited code symbols that no longer exist or moved elsewhere. Outside a repository (e.g. a desktop chat), call `list_repos` and pass `repo` to the other tools.";
 
 /// The repo the server was started in, if any. A server started outside a repo (Claude Desktop
 /// chat, Cowork) has none and every tool takes `repo` instead.
@@ -294,6 +294,36 @@ impl WikiMcp {
         let started = Instant::now();
         let r = list_repos_text();
         log_call(agent_name(&ctx), "list_repos", None, None, started, &r);
+        tool_result(r)
+    }
+
+    #[tool(description = "Check active wiki pages against their listed code sources using tree-sitter and report cited code symbols (functions, types, methods) that no longer exist in those source files or moved elsewhere in the repository.")]
+    fn check_symbol_drift(&self, Parameters(p): Parameters<RepoParams>, ctx: RequestContext<RoleServer>) -> Result<CallToolResult, McpError> {
+        let started = Instant::now();
+        let repo = pick_repo(p.repo.as_deref());
+        let r = match &repo {
+            Ok(root) => rag_core::check_symbol_drift(root).map(|hits| {
+                if hits.is_empty() {
+                    "0 symbol drift issues.".to_string()
+                } else {
+                    hits.into_iter()
+                        .map(|h| {
+                            serde_json::json!({
+                                "wiki_page": h.wiki_page,
+                                "line": h.line,
+                                "symbol": h.symbol,
+                                "sources": h.sources,
+                                "moved_to": h.moved_to,
+                            })
+                            .to_string()
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }
+            }),
+            Err(e) => Err(e.clone()),
+        };
+        log_call(agent_name(&ctx), "check_symbol_drift", repo.as_deref().ok(), None, started, &r);
         tool_result(r)
     }
 }

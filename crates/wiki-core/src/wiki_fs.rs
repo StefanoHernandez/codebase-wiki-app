@@ -421,7 +421,7 @@ fn clean_source_path(raw: &str) -> String {
     re.replace(without_hash, "").trim().to_string()
 }
 
-fn extract_frontmatter_sources_and_commit(content: &str) -> (Option<String>, Vec<String>) {
+pub fn extract_frontmatter_sources_and_commit(content: &str) -> (Option<String>, Vec<String>) {
     let lines: Vec<&str> = content.lines().collect();
     if lines.is_empty() || lines[0].trim() != "---" {
         return (None, Vec::new());
