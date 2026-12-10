@@ -206,8 +206,15 @@ pub fn plugin_state(dirs: &AgentDirs, runner: &dyn Runner, latest: Option<&str>)
             };
             match id {
                 "claude" | "codex" => {
-                    let (program, dir) = if id == "claude" { ("claude", &dirs.claude) } else { ("codex", &dirs.codex) };
-                    match runner.run(&[program, "plugin", "list", "--json"]) {
+                    let dir = if id == "claude" { &dirs.claude } else { &dirs.codex };
+                    // Codex 0.175 also queries remote marketplaces on a bare `plugin list` and can hang:
+                    // ask only for ours (an unknown marketplace answers with empty lists).
+                    let list: &[&str] = if id == "claude" {
+                        &["claude", "plugin", "list", "--json"]
+                    } else {
+                        &["codex", "plugin", "list", "-m", CODEX_MARKETPLACE, "--json"]
+                    };
+                    match runner.run(list) {
                         Ok(out) => {
                             row.agent_found = true;
                             row.installed = if id == "claude" { claude_installed(&out) } else { codex_installed(&out) };
@@ -490,6 +497,17 @@ mod tests {
         let on_dev = plugin_preview("claude", &d, &rec(&[("claude", dev)], None)).unwrap();
         assert_eq!(on_dev.commands[0], "claude plugin marketplace remove stefano-wiki");
         assert_eq!(on_dev.commands.len(), 3);
+    }
+
+    #[test]
+    fn codex_state_lists_only_our_marketplace() {
+        // A bare `codex plugin list` also queries remote marketplaces and hangs on Codex 0.175.
+        let home = tempfile::tempdir().unwrap();
+        let r = rec(&[], None);
+        plugin_state(&AgentDirs::from_home(home.path()), &r, None);
+        let calls = r.calls.borrow();
+        assert!(calls.contains(&format!("codex plugin list -m {CODEX_MARKETPLACE} --json")), "{calls:?}");
+        assert!(!calls.iter().any(|c| c == "codex plugin list --json"));
     }
 
     #[test]

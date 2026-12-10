@@ -2,11 +2,12 @@
 type: Engineering
 title: Problemi noti
 description: Problemi non ovvi già risolti e come riconoscerli.
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-11T18:45:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T11:30:00Z }
 sources:
   - .github/workflows/build.yml
   - package.json
   - crates/wiki-mcp/src/serve.rs
+  - crates/rag-core/src/plugin_install.rs
 source_commit: 206cc3c
 confidence: high
 ---
@@ -59,4 +60,12 @@ confidence: high
 - **Workaround:** aggiornare il plugin dal terminale o usare il pacchetto `.deb`/`.rpm`.
 - **Verification:** `git ls-remote` con l'ambiente del processo AppImage → errore OpenSSL; senza `LD_LIBRARY_PATH` → ok, 2026-11-17. ⚠️ NOT VERIFIED in una build AppImage con il fix
 - **Limits:** un `LD_LIBRARY_PATH` impostato dall'utente non arriva ai processi figli.
+- **Related:** [CI e release](engineering/operations.md)
+
+## Impostazioni resta su "Controllo degli agenti…" e "Controllo in corso…" per circa due minuti
+- **Cause:** da Codex 0.175 un `codex plugin list --json` senza filtro interroga anche i cataloghi remoti e può non rispondere mai; l'app aspetta il limite di 120 s (`CLI_TIMEOUT`) e il banner degli aggiornamenti, che attende anche lo stato del plugin, compare solo dopo.
+- **Fix:** `plugin_state` in `crates/rag-core/src/plugin_install.rs` chiede a Codex solo il nostro catalogo (`codex plugin list -m codebase-wiki-llm --json`), che risponde subito anche se il catalogo manca.
+- **Workaround:** aspettare circa due minuti dall'avvio.
+- **Verification:** `codex plugin list --json` con Codex 0.175.0 → nessuna risposta dopo 20 s; con `-m codebase-wiki-llm` → liste vuote in ~40 ms; test `codex_state_lists_only_our_marketplace`, 2026-12-10. ⚠️ NOT VERIFIED nell'app installata con il fix
+- **Limits:** se Codex cambiasse il formato di `-m`, la riga Codex risulterebbe mancante invece che bloccata.
 - **Related:** [CI e release](engineering/operations.md)
